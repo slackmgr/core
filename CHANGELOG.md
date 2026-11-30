@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-11-30
+
 ### Added
 - Optional redirect from `GET /` with `APIConfig.RootRedirectURL` (`rootRedirectUrl`): when set, `GET /` answers HTTP 302 to it, e.g. a web UI on the same host, so that the API's base URL can be opened in a browser. It is a path starting with a single `/` (not `/` itself) or an absolute http or https URL, checked by `APIConfig.Validate`. `GET /` needs no credentials. Without it, there is no route for `/` (HTTP 404), as before. Documented in the OpenAPI spec
 
@@ -706,7 +708,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/slackmgr/core/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/slackmgr/core/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/slackmgr/core/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/slackmgr/core/compare/v0.29.1...v0.30.0
