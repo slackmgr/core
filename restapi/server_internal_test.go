@@ -3115,3 +3115,111 @@ func TestServer_HandleAlerts_RateLimitsAllChannelsAtOnce(t *testing.T) {
 	assert.Equal(t, "0", w.Header().Get("Ratelimit-Remaining"))
 	queue.AssertNumberOfCalls(t, "Send", 5)
 }
+
+// TestServer_NewEngine serves requests through the engine of Run, with the global middleware, which the other
+// tests leave out: the timeout middleware buffers responses, and used to turn Gin's default 404 into an empty
+// HTTP 200.
+func TestServer_NewEngine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		wantStatus int
+		wantBody   string
+		wantHeader map[string]string
+	}{
+		{name: "known route", method: http.MethodGet, path: "/ping", wantStatus: http.StatusOK, wantBody: "pong"},
+		{
+			name: "root redirect", method: http.MethodGet, path: "/", wantStatus: http.StatusFound,
+			wantHeader: map[string]string{"Location": "/dashboard"},
+		},
+		{name: "unknown path", method: http.MethodGet, path: "/nope", wantStatus: http.StatusNotFound, wantBody: `{"error":"Not found"}`},
+		{name: "unknown path with POST", method: http.MethodPost, path: "/alertz", wantStatus: http.StatusNotFound, wantBody: `{"error":"Not found"}`},
+		{
+			name: "GET on a POST route", method: http.MethodGet, path: "/alerts", wantStatus: http.StatusMethodNotAllowed,
+			wantBody: `{"error":"Method not allowed"}`, wantHeader: map[string]string{"Allow": "POST"},
+		},
+		{
+			name: "POST on a GET route", method: http.MethodPost, path: "/ping", wantStatus: http.StatusMethodNotAllowed,
+			wantBody: `{"error":"Method not allowed"}`, wantHeader: map[string]string{"Allow": "GET"},
+		},
+		{name: "HEAD on a GET route", method: http.MethodHead, path: "/ping", wantStatus: http.StatusMethodNotAllowed},
+	}
+
+	server, _, _ := newTestServer(t)
+	server.cfg.RootRedirectURL = "/dashboard"
+	engine := newTestEngine(server)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := httptest.NewRecorder()
+			engine.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), tt.method, tt.path, http.NoBody))
+
+			assert.Equal(t, tt.wantStatus, w.Code)
+
+			if tt.wantBody != "" {
+				assert.Equal(t, tt.wantBody, w.Body.String())
+			}
+
+			for k, v := range tt.wantHeader {
+				assert.Equal(t, v, w.Header().Get(k), k)
+			}
+		})
+	}
+}
+
+// TestServer_NewEngine_AlertStatuses checks that the statuses of the alert handlers survive the global
+// middleware, including responses without a body.
+func TestServer_NewEngine_AlertStatuses(t *testing.T) {
+	t.Parallel()
+
+	server, queue, channelInfo := newTestServerWithInitializedSettings(t)
+	channelInfo.On("MapChannelNameToIDIfNeeded", mock.Anything).Return("C123")
+	channelInfo.On("GetChannelInfo", mock.Anything, mock.Anything).Return(&ChannelInfo{
+		ChannelExists:      true,
+		ManagerIsInChannel: true,
+		UserCount:          10,
+	}, nil)
+	queue.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+
+	engine := newTestEngine(server)
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{name: "accepted", body: `{"alerts":[{"header":"Header","slackChannelId":"C123"}]}`, wantStatus: http.StatusAccepted},
+		{name: "all ignored", body: `{"alerts":[{"text":"some noise","slackChannelId":"C123","ignoreIfTextContains":["noise"]}]}`, wantStatus: http.StatusNoContent},
+		{name: "invalid", body: `{"alerts":[{"slackChannelId":"C123"}]}`, wantStatus: http.StatusBadRequest},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alerts", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+
+			w := httptest.NewRecorder()
+			engine.ServeHTTP(w, req)
+
+			assert.Equal(t, tt.wantStatus, w.Code, w.Body.String())
+		})
+	}
+}
+
+// newEngineMu serializes [Server.newEngine] in tests: it sets package variables in gin and gin-contrib/timeout.
+var newEngineMu sync.Mutex
+
+// newTestEngine returns the engine of Run for s. Build it once per test and share it between parallel subtests.
+func newTestEngine(s *Server) *gin.Engine {
+	newEngineMu.Lock()
+	defer newEngineMu.Unlock()
+
+	return s.newEngine()
+}

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Requests for an unknown path, or with a method the path does not support (e.g. `GET /alerts`), got an empty HTTP 200 instead of an error, so a client sending alerts to a wrong URL saw success while nothing was queued. The global handler timeout middleware turned Gin's default 404 into a 200. They now get HTTP 404 and HTTP 405 (with an `Allow` header), with the usual JSON error body. Tests now also serve requests through the full middleware stack of `Server.Run`
+
 ## [0.33.0] - 2026-11-30
 
 ### Added

@@ -303,53 +303,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.registerAuthMetrics()
 	s.logAuthState()
 
-	// Set release mode to mute a few annoying startup logs.
-	// The actual runtime mode is set below, depending on config.
-	gin.SetMode(gin.ReleaseMode)
-
-	// Create a blank Gin engine, without any middleware.
-	engine := gin.New()
-
-	// Add global metrics middleware.
-	engine.Use(s.metricsMiddleware())
-
-	// Add logging middleware. Custom JSON if configured, otherwise the default stdout logger.
-	if s.cfg.LogJSON {
-		engine.Use(s.jsonLogMiddleware()) // Custom JSON logger
-
-		gin.DebugPrintFunc = func(format string, args ...any) {
-			s.logger.Debugf("gin: "+format, args...)
-		}
-
-		gin.DebugPrintRouteFunc = func(httpMethod, absolutePath, handlerName string, nuHandlers int) {
-			s.logger.Debugf("gin: %s %s --> %s (%d handlers)", httpMethod, absolutePath, handlerName, nuHandlers)
-		}
-	} else {
-		engine.Use(gin.Logger()) // Default logger
-	}
-
-	// Add recovery middleware to recover from any panics and write a 500 if there was one.
-	// We add this *after* the metrics and logging middleware, so that calls that trigger a panic are still logged and measured.
-	// We just need to make sure that the metrics and logging middleware don't themselves panic...
-	engine.Use(s.recoveryMiddleware())
-
-	// Set runtime mode and default pretty printing based on verbose config.
-	if s.cfg.Verbose {
-		gin.SetMode(gin.DebugMode)
-		s.defaultPretty = true
-	} else {
-		gin.SetMode(gin.ReleaseMode)
-		s.defaultPretty = false
-	}
-
-	// Apply timeout middleware globally.
-	// This MUST be added before routes are registered, otherwise it won't apply to them.
-	engine.Use(timeout.New(
-		timeout.WithTimeout(handlerTimeout),
-		timeout.WithResponse(timeoutResponse),
-	))
-
-	s.registerRoutes(engine) //nolint:contextcheck // Request handlers (including the auth middleware) use the request context.
+	engine := s.newEngine() //nolint:contextcheck // Request handlers (including the auth middleware) use the request context.
 
 	// Calculate timeouts for the HTTP server and handler middleware.
 	readTimeout := readHeaderTimeout + handlerTimeout + timeoutBuffer
@@ -459,6 +413,60 @@ func (s *Server) UpdateSettings(settings *config.APISettings) error {
 	return nil
 }
 
+// newEngine returns the Gin engine with the global middleware (metrics, logging, recovery and the handler
+// timeout) and all routes, as served by [Server.Run].
+func (s *Server) newEngine() *gin.Engine {
+	// Set release mode to mute a few annoying startup logs.
+	// The actual runtime mode is set below, depending on config.
+	gin.SetMode(gin.ReleaseMode)
+
+	// Create a blank Gin engine, without any middleware.
+	engine := gin.New()
+
+	// Add global metrics middleware.
+	engine.Use(s.metricsMiddleware())
+
+	// Add logging middleware. Custom JSON if configured, otherwise the default stdout logger.
+	if s.cfg.LogJSON {
+		engine.Use(s.jsonLogMiddleware()) // Custom JSON logger
+
+		gin.DebugPrintFunc = func(format string, args ...any) {
+			s.logger.Debugf("gin: "+format, args...)
+		}
+
+		gin.DebugPrintRouteFunc = func(httpMethod, absolutePath, handlerName string, nuHandlers int) {
+			s.logger.Debugf("gin: %s %s --> %s (%d handlers)", httpMethod, absolutePath, handlerName, nuHandlers)
+		}
+	} else {
+		engine.Use(gin.Logger()) // Default logger
+	}
+
+	// Add recovery middleware to recover from any panics and write a 500 if there was one.
+	// We add this *after* the metrics and logging middleware, so that calls that trigger a panic are still logged and measured.
+	// We just need to make sure that the metrics and logging middleware don't themselves panic...
+	engine.Use(s.recoveryMiddleware())
+
+	// Set runtime mode and default pretty printing based on verbose config.
+	if s.cfg.Verbose {
+		gin.SetMode(gin.DebugMode)
+		s.defaultPretty = true
+	} else {
+		gin.SetMode(gin.ReleaseMode)
+		s.defaultPretty = false
+	}
+
+	// Apply timeout middleware globally.
+	// This MUST be added before routes are registered, otherwise it won't apply to them.
+	engine.Use(timeout.New(
+		timeout.WithTimeout(handlerTimeout),
+		timeout.WithResponse(timeoutResponse),
+	))
+
+	s.registerRoutes(engine)
+
+	return engine
+}
+
 // initSettings returns an initialized and validated copy of the settings (zero-value settings if nil). The copy
 // isolates the running server from later changes to the passed struct, and makes sure that every update is
 // initialized from scratch, even if the passed struct was initialized before.
@@ -528,6 +536,24 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 	if s.cfg.RootRedirectURL != "" {
 		engine.GET("/", s.handleRootRedirect)
 	}
+
+	// Unknown paths and methods get an explicit JSON error. Without these handlers, the global timeout
+	// middleware turned Gin's default 404 into an empty HTTP 200, so a client sending to a wrong URL saw
+	// success.
+	engine.HandleMethodNotAllowed = true
+	engine.NoRoute(handleNoRoute)
+	engine.NoMethod(handleNoMethod)
+}
+
+// handleNoRoute answers requests for unknown paths with HTTP 404.
+func handleNoRoute(c *gin.Context) {
+	c.JSON(http.StatusNotFound, errorResponse{Error: "Not found"})
+}
+
+// handleNoMethod answers requests with a method that the path does not support with HTTP 405. Gin sets the
+// Allow header.
+func handleNoMethod(c *gin.Context) {
+	c.JSON(http.StatusMethodNotAllowed, errorResponse{Error: "Method not allowed"})
 }
 
 // handleRootRedirect redirects to [config.APIConfig.RootRedirectURL], with HTTP 302 so that browsers do not

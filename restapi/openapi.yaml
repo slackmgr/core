@@ -60,7 +60,8 @@ info:
     ## Errors
 
     All error responses have a JSON body with a single `error` field. Requests that take longer than 30
-    seconds are aborted with HTTP 503.
+    seconds are aborted with HTTP 503. Requests for a path that is not in this document get HTTP 404, and
+    requests with a method that the path does not support get HTTP 405, with an `Allow` header.
 
     This document is the source of truth for the API contract. It is served by the API itself at
     `GET /openapi.yaml`.

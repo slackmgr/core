@@ -201,6 +201,7 @@ Slack Events ──────────────────────�
 - REST server on port 8080 accepting alerts
 - Endpoints: `POST /alerts`, `POST /prometheus-alert`, `POST /alerts-test`, `GET /mappings`, `GET /channels`, `GET /ping`, `GET /openapi.yaml`
   - `GET /` redirects (HTTP 302) to `APIConfig.RootRedirectURL` (`rootRedirectUrl`), e.g. a web UI on the same host, so that the API's base URL can be opened in a browser. Opt-in: without it, `/` answers HTTP 404
+  - Unknown paths get HTTP 404, and methods a path does not support get HTTP 405 with an `Allow` header, both with a JSON error body
   - `POST /alert` and `POST /slackalert[s]` are deprecated aliases for `POST /alerts`, kept for legacy clients
   - `GET /mappings` returns the routing rules in the legacy format, extended with `alertType`: `{"rules":[{"teamName", "description", "alertType", "equals", "hasPrefix", "matchesRegex", "channel", "matchAll"}]}`. An empty description falls back to the rule name. Legacy clients ignore `alertType`, so they may match typed rules that the API would not apply to their (untyped) alerts
 - Channel names in `slackChannelId` and in escalation `moveToChannel` are mapped to channel IDs (for channels the Slack Manager is a member of)
