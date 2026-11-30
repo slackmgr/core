@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -47,6 +49,9 @@ const (
 	// Kubernetes rolling restarts fast (well within a standard terminationGracePeriodSeconds).
 	DefaultShutdownTimeoutMs = 3_000
 )
+
+// MaxRootRedirectURLLength is the maximum length of [APIConfig.RootRedirectURL].
+const MaxRootRedirectURLLength = 2048
 
 // Validation constants for the channel info refresh interval.
 const (
@@ -178,6 +183,14 @@ type APIConfig struct {
 	//
 	// Default: nil, which means default values (strict mode).
 	Auth *AuthConfig `json:"auth" mapstructure:"auth" yaml:"auth"`
+
+	// RootRedirectURL makes GET / answer with a redirect (HTTP 302) to this URL, for example to a web UI
+	// served next to the API on the same host. It is either a path on the same host, starting with a single
+	// '/' (e.g. "/dashboard"), or an absolute http or https URL. GET / is public: it needs no credentials, even
+	// when authentication is enabled. HTTP 302 rather than 301, so that browsers do not cache the target.
+	//
+	// Default: empty, which means no route for / (HTTP 404).
+	RootRedirectURL string `json:"rootRedirectUrl" mapstructure:"rootRedirectUrl" yaml:"rootRedirectUrl"`
 }
 
 // RateLimitConfig configures the token bucket rate limiter for alert processing.
@@ -291,6 +304,8 @@ func (c *APIConfig) ChannelInfoRefreshInterval() time.Duration {
 //     effective SlackClient channel info cache TTL
 //   - Insights: if non-nil, defaults are applied to unset fields and it must pass its own validation
 //   - Auth: if non-nil, it must pass its own validation
+//   - RootRedirectURL: if non-empty, a path starting with a single '/' (other than "/" itself), or an
+//     absolute http or https URL with a host; max 2048 characters, no whitespace
 func (c *APIConfig) Validate() error {
 	if err := c.validateRestPort(); err != nil {
 		return err
@@ -348,6 +363,48 @@ func (c *APIConfig) Validate() error {
 		if err := c.Auth.Validate(); err != nil {
 			return fmt.Errorf("auth config is invalid: %w", err)
 		}
+	}
+
+	if err := validateRootRedirectURL(c.RootRedirectURL); err != nil {
+		return fmt.Errorf("root redirect URL is invalid: %w", err)
+	}
+
+	return nil
+}
+
+// validateRootRedirectURL checks [APIConfig.RootRedirectURL]. A path must start with a single '/': "//host"
+// and "/\host" are treated by browsers as URLs on another host. "/" itself would redirect to itself.
+func validateRootRedirectURL(target string) error {
+	if target == "" {
+		return nil
+	}
+
+	if len(target) > MaxRootRedirectURLLength {
+		return fmt.Errorf("must be at most %d characters", MaxRootRedirectURLLength)
+	}
+
+	if strings.ContainsFunc(target, func(r rune) bool { return r <= ' ' || r == 0x7f }) {
+		return errors.New("must not contain whitespace or control characters")
+	}
+
+	u, err := url.Parse(target)
+	if err != nil {
+		return errors.New("must be a valid URL")
+	}
+
+	if strings.HasPrefix(target, "/") {
+		switch {
+		case strings.HasPrefix(target, "//"), strings.HasPrefix(target, "/\\"):
+			return errors.New("a path must start with a single '/'")
+		case u.Path == "/":
+			return errors.New("must not be / itself")
+		}
+
+		return nil
+	}
+
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("must be a path starting with '/' or an absolute http or https URL")
 	}
 
 	return nil

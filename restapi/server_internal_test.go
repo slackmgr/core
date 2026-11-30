@@ -451,6 +451,64 @@ func TestServer_RegisterRoutes(t *testing.T) {
 	}
 
 	assert.Len(t, routes, len(expected))
+	assert.NotContains(t, routes, "GET /", "GET / is only registered with a root redirect URL")
+}
+
+func TestServer_RootRedirect(t *testing.T) {
+	t.Parallel()
+
+	t.Run("redirects GET / to the configured URL", func(t *testing.T) {
+		t.Parallel()
+
+		for _, target := range []string{"/dashboard", "/dashboard/?tab=overview", "https://example.com/dashboard"} {
+			server, _, _ := newTestServer(t)
+			server.cfg.RootRedirectURL = target
+
+			w := serve(t, server, http.MethodGet, "/", "")
+
+			assert.Equal(t, http.StatusFound, w.Code, target)
+			assert.Equal(t, target, w.Header().Get("Location"))
+		}
+	})
+
+	t.Run("keeps other routes", func(t *testing.T) {
+		t.Parallel()
+
+		server, _, _ := newTestServer(t)
+		server.cfg.RootRedirectURL = "/dashboard"
+
+		w := serve(t, server, http.MethodGet, "/ping", "")
+
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "pong", w.Body.String())
+	})
+
+	t.Run("has no route for / when not configured", func(t *testing.T) {
+		t.Parallel()
+
+		server, _, _ := newTestServer(t)
+
+		w := serve(t, server, http.MethodGet, "/", "")
+
+		assert.Equal(t, http.StatusNotFound, w.Code)
+		assert.Empty(t, w.Header().Get("Location"))
+	})
+
+	t.Run("needs no credentials when authentication is enabled", func(t *testing.T) {
+		t.Parallel()
+
+		server, metrics := newAuthTestServer(t)
+		server.cfg.RootRedirectURL = "/dashboard"
+
+		w := serve(t, server, http.MethodGet, "/", "")
+
+		assert.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, "/dashboard", w.Header().Get("Location"))
+		// The redirect does not go through the auth middleware.
+		for _, result := range allAuthResults {
+			assert.InDelta(t, 0.0, metrics.counter(httpAuthRequestsMetric, result), 0, result)
+		}
+	})
 }
 
 func TestServer_LegacyAlertRoutes(t *testing.T) {

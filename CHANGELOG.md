@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Optional redirect from `GET /` with `APIConfig.RootRedirectURL` (`rootRedirectUrl`): when set, `GET /` answers HTTP 302 to it, e.g. a web UI on the same host, so that the API's base URL can be opened in a browser. It is a path starting with a single `/` (not `/` itself) or an absolute http or https URL, checked by `APIConfig.Validate`. `GET /` needs no credentials. Without it, there is no route for `/` (HTTP 404), as before. Documented in the OpenAPI spec
+
 ### Changed
 - Documented that channel access rules are checked when an alert is received: alerts for an issue that was moved out of an allowed channel still update it in its new channel (`config.AccessRule`, README, OpenAPI spec)
 

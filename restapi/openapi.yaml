@@ -15,7 +15,7 @@ info:
     ## Authentication
 
     Authentication is optional, and disabled by default: all endpoints are then open. When the deployment
-    enables it, all endpoints except `GET /ping` and `GET /openapi.yaml` require credentials:
+    enables it, all endpoints except `GET /ping`, `GET /openapi.yaml` and `GET /` require credentials:
 
     - An API key, sent as a bearer token (`Authorization: Bearer <key>`), or as the password of HTTP basic
       authentication (the username is ignored)
@@ -593,6 +593,24 @@ paths:
           description: The OpenAPI specification of the API.
           content:
             application/yaml:
+              schema:
+                type: string
+
+  /:
+    get:
+      tags: [Operations]
+      operationId: redirectRoot
+      summary: Redirect to the configured URL
+      description: |
+        Redirects to the URL that the deployment configures (`rootRedirectUrl`), for example a web UI on the
+        same host, so that the API's base URL can be opened in a browser. Only available when configured;
+        otherwise the server has no route for `/` and answers with HTTP 404.
+      responses:
+        '302':
+          description: Redirect to the configured URL.
+          headers:
+            Location:
+              description: The configured URL.
               schema:
                 type: string
 

@@ -262,6 +262,86 @@ func TestAPIConfig_Validate(t *testing.T) {
 			},
 			expectError: "slack client config is invalid: bot token is empty",
 		},
+		// RootRedirectURL validation
+		{
+			name:   "root redirect to a path",
+			modify: func(c *config.APIConfig) { c.RootRedirectURL = "/dashboard" },
+		},
+		{
+			name:   "root redirect to a path with a query",
+			modify: func(c *config.APIConfig) { c.RootRedirectURL = "/dashboard/?tab=overview" },
+		},
+		{
+			name:   "root redirect to an https URL",
+			modify: func(c *config.APIConfig) { c.RootRedirectURL = "https://example.com/dashboard" },
+		},
+		{
+			name:   "root redirect to an http URL",
+			modify: func(c *config.APIConfig) { c.RootRedirectURL = "http://localhost:8060/" },
+		},
+		{
+			name: "root redirect of maximum length",
+			modify: func(c *config.APIConfig) {
+				c.RootRedirectURL = "/" + strings.Repeat("a", config.MaxRootRedirectURLLength-1)
+			},
+		},
+		{
+			name: "root redirect too long",
+			modify: func(c *config.APIConfig) {
+				c.RootRedirectURL = "/" + strings.Repeat("a", config.MaxRootRedirectURLLength)
+			},
+			expectError: "root redirect URL is invalid: must be at most 2048 characters",
+		},
+		{
+			name:        "root redirect to itself",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = "/" },
+			expectError: "root redirect URL is invalid: must not be / itself",
+		},
+		{
+			name:        "root redirect to itself with a query",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = "/?x=1" },
+			expectError: "root redirect URL is invalid: must not be / itself",
+		},
+		{
+			name:        "root redirect to a protocol-relative URL",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = "//evil.example.com" },
+			expectError: "root redirect URL is invalid: a path must start with a single '/'",
+		},
+		{
+			name:        "root redirect with a backslash after the slash",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = `/\evil.example.com` },
+			expectError: "root redirect URL is invalid: a path must start with a single '/'",
+		},
+		{
+			name:        "root redirect with whitespace",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = "/dash board" },
+			expectError: "root redirect URL is invalid: must not contain whitespace or control characters",
+		},
+		{
+			name:        "root redirect with a control character",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = "/dashboard\x7f" },
+			expectError: "root redirect URL is invalid: must not contain whitespace or control characters",
+		},
+		{
+			name:        "root redirect that does not parse",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = "https://example.com/%zz" },
+			expectError: "root redirect URL is invalid: must be a valid URL",
+		},
+		{
+			name:        "root redirect to a relative path",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = "dashboard" },
+			expectError: "root redirect URL is invalid: must be a path starting with '/' or an absolute http or https URL",
+		},
+		{
+			name:        "root redirect to another scheme",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = "javascript:alert(1)" },
+			expectError: "root redirect URL is invalid: must be a path starting with '/' or an absolute http or https URL",
+		},
+		{
+			name:        "root redirect to a URL without a host",
+			modify:      func(c *config.APIConfig) { c.RootRedirectURL = "https:///dashboard" },
+			expectError: "root redirect URL is invalid: must be a path starting with '/' or an absolute http or https URL",
+		},
 	}
 
 	for _, tt := range tests {

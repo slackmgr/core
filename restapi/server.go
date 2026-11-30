@@ -479,8 +479,9 @@ func (s *Server) initSettings(settings *config.APISettings) (*config.APISettings
 	return clone, nil
 }
 
-// registerRoutes registers all HTTP routes on the engine. All routes except GET /ping and GET /openapi.yaml
-// require a scope, which is checked when authentication is enabled (see [Server.WithAPIKeyAuth]).
+// registerRoutes registers all HTTP routes on the engine. All routes except GET /ping, GET /openapi.yaml and
+// GET / require a scope, which is checked when authentication is enabled (see [Server.WithAPIKeyAuth]). GET / is
+// only registered when [config.APIConfig.RootRedirectURL] is set.
 func (s *Server) registerRoutes(engine *gin.Engine) {
 	authenticator := s.effectiveAuthenticator()
 	authorizer := s.effectiveAuthorizer()
@@ -522,6 +523,17 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 
 	// OpenAPI specification of this API (see openapi.yaml) (public)
 	engine.GET("/openapi.yaml", s.handleOpenAPISpec)
+
+	// Redirect to the configured URL, e.g. a web UI on the same host (public, opt-in)
+	if s.cfg.RootRedirectURL != "" {
+		engine.GET("/", s.handleRootRedirect)
+	}
+}
+
+// handleRootRedirect redirects to [config.APIConfig.RootRedirectURL], with HTTP 302 so that browsers do not
+// cache the target.
+func (s *Server) handleRootRedirect(c *gin.Context) {
+	c.Redirect(http.StatusFound, s.cfg.RootRedirectURL)
 }
 
 // setChannelInfoProvider allows tests to inject a mock ChannelInfoProvider.

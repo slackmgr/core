@@ -127,7 +127,10 @@ func TestOpenAPISpec(t *testing.T) {
 	t.Run("documents exactly the registered routes", func(t *testing.T) {
 		t.Parallel()
 
+		// With every optional route enabled.
 		server, _, _ := newTestServer(t)
+		server.cfg.RootRedirectURL = "/dashboard"
+
 		engine := gin.New()
 		server.registerRoutes(engine)
 
@@ -625,6 +628,13 @@ func TestOpenAPISpec_Responses(t *testing.T) {
 			name: "send alerts", method: http.MethodPost, path: "/alerts", body: validAlert, wantStatus: http.StatusAccepted,
 		},
 		{
+			name: "redirect root", method: http.MethodGet, path: "/",
+			setup: func(s *Server, _ *mockFifoQueueProducer, _ *mockChannelInfoProvider) {
+				s.cfg.RootRedirectURL = "/dashboard"
+			},
+			wantStatus: http.StatusFound,
+		},
+		{
 			name: "send alerts to channel", method: http.MethodPost, path: "/alerts/C123", body: `{"alerts":[{"header":"Header"}]}`, wantStatus: http.StatusAccepted,
 		},
 		{
@@ -810,7 +820,7 @@ func TestOpenAPISpec_Responses(t *testing.T) {
 func TestOpenAPISpec_Security(t *testing.T) {
 	t.Parallel()
 
-	publicOperations := []string{"GET /ping", "GET /openapi.yaml"}
+	publicOperations := []string{"GET /ping", "GET /openapi.yaml", "GET /"}
 
 	for name, op := range specOperations(t) {
 		t.Run(name, func(t *testing.T) {
@@ -821,6 +831,7 @@ func TestOpenAPISpec_Security(t *testing.T) {
 
 			// The server must agree on whether the operation is public.
 			server, _ := newAuthTestServer(t)
+			server.cfg.RootRedirectURL = "/dashboard"
 			w := serve(t, server, method, path, "")
 
 			if slices.Contains(publicOperations, name) {
