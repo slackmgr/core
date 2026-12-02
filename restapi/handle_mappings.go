@@ -10,15 +10,13 @@ import (
 	"github.com/slackmgr/types"
 )
 
-// mappingsResponse is the /mappings response format. It is kept compatible with the format of the earlier Slack
-// Manager API, so that existing clients can keep fetching routing rules. The alertType and owner fields are
-// additions, which such clients ignore.
+// mappingsResponse is the /mappings response format.
 type mappingsResponse struct {
 	Rules []*mappingRule `json:"rules"`
 }
 
 type mappingRule struct {
-	TeamName     string   `json:"teamName"`
+	Name         string   `json:"name"`
 	Description  string   `json:"description"`
 	Owner        string   `json:"owner"`
 	AlertType    string   `json:"alertType"`
@@ -29,10 +27,8 @@ type mappingRule struct {
 	MatchAll     bool     `json:"matchAll"`
 }
 
-// handleMappings returns the routing rules.
-//
-// Existing clients require a non-empty description, so the rule name is used when the description is empty.
-// The teamName field is the rule name (not the owner), as clients of the earlier API expect.
+// handleMappings returns the routing rules, in the order they are evaluated. The rule name is used when the
+// description is empty.
 func (s *Server) handleMappings(c *gin.Context) {
 	rules := s.apiSettings.Load().RoutingRules
 	mappings := &mappingsResponse{Rules: make([]*mappingRule, 0, len(rules))}
@@ -44,7 +40,7 @@ func (s *Server) handleMappings(c *gin.Context) {
 		}
 
 		mappings.Rules = append(mappings.Rules, &mappingRule{
-			TeamName:     rule.Name,
+			Name:         rule.Name,
 			Description:  description,
 			Owner:        rule.Owner,
 			AlertType:    rule.AlertType,

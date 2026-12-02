@@ -355,7 +355,7 @@ func TestServer_HandleMappings(t *testing.T) {
 		require.Len(t, rules, 2)
 
 		assert.Equal(t, map[string]any{
-			"teamName":     "test-rule",
+			"name":         "test-rule",
 			"description":  "Test rule",
 			"owner":        "Team Test",
 			"alertType":    "",
@@ -367,7 +367,7 @@ func TestServer_HandleMappings(t *testing.T) {
 		}, rules[0])
 
 		assert.Equal(t, map[string]any{
-			"teamName":     "catch-all",
+			"name":         "catch-all",
 			"description":  "catch-all", // falls back to the rule name
 			"owner":        "",          // no default owner
 			"alertType":    "",
@@ -398,12 +398,12 @@ func TestServer_HandleMappings(t *testing.T) {
 
 		typed, ok := rules[0].(map[string]any)
 		require.True(t, ok)
-		assert.Equal(t, "typed", typed["teamName"])
+		assert.Equal(t, "typed", typed["name"])
 		assert.Equal(t, "security", typed["alertType"])
 
 		untyped, ok := rules[1].(map[string]any)
 		require.True(t, ok)
-		assert.Equal(t, "untyped", untyped["teamName"])
+		assert.Equal(t, "untyped", untyped["name"])
 		assert.Empty(t, untyped["alertType"])
 	})
 

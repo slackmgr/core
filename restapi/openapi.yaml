@@ -502,10 +502,9 @@ paths:
       operationId: getMappings
       summary: List routing rules
       description: |
-        Returns the routing rules, in a format compatible with the earlier Slack Manager API, extended with
-        `alertType` and `owner`. Clients that ignore `alertType` may match typed rules that the API would not
-        apply to their (untyped) alerts. To find the rule for a route key, use `GET /mappings/match`, which
-        applies the same matching as alert routing.
+        Returns the routing rules. Clients that match route keys themselves must also consider `alertType`, or
+        they may match typed rules that the API would not apply to their (untyped) alerts. To find the rule for a
+        route key, use `GET /mappings/match`, which applies the same matching as alert routing.
       security:
         - bearerAuth: [config:read]
         - basicAuth: [config:read]
@@ -1370,11 +1369,11 @@ components:
     MappingRule:
       type: object
       description: A routing rule. A rule matches a route key if any of its conditions match.
-      required: [teamName, description, owner, alertType, equals, hasPrefix, matchesRegex, channel, matchAll]
+      required: [name, description, owner, alertType, equals, hasPrefix, matchesRegex, channel, matchAll]
       properties:
-        teamName:
+        name:
           type: string
-          description: The rule name (not the owner; kept for compatibility with existing clients).
+          description: The unique rule name.
         description:
           type: string
           description: The rule description, or the rule name if it has none.
