@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-02
+
+### Changed
+- **Breaking:** the rule name in the `GET /mappings` response is `name` instead of `teamName`. `teamName` suggested the owner of the rule, which is now the separate `owner` field. Clients that read `teamName` must read `name` instead. The response is no longer described as compatible with the earlier Slack Manager API
+
 ## [0.34.0] - 2026-12-02
 
 ### Added
@@ -729,7 +734,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/slackmgr/core/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/slackmgr/core/compare/v0.33.1...v0.34.0
 [0.33.1]: https://github.com/slackmgr/core/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/slackmgr/core/compare/v0.32.0...v0.33.0
