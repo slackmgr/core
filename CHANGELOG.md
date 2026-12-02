@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-02
+
+### Added
+- `GET /mappings/match` returns the `pattern` that matched: the exact value, prefix or regular expression of the rule, as listed in `GET /mappings` (the first one in the rule's list if several match). Omitted for catch-all matches
+
+### Changed
+- **Breaking:** `APISettings.MatchRule` returns a `*RuleMatch` (the rule, the match type and the matched pattern) and a bool, instead of the rule, the match type and a bool
+- **Breaking:** `GET /mappings` returns the rule `description` as configured. An empty description no longer falls back to the rule name
+- Requires `github.com/slackmgr/types` v0.17.0
+
 ## [0.35.0] - 2026-12-02
 
 ### Changed
@@ -734,7 +744,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/slackmgr/core/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/slackmgr/core/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/slackmgr/core/compare/v0.33.1...v0.34.0
 [0.33.1]: https://github.com/slackmgr/core/compare/v0.33.0...v0.33.1
