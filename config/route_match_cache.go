@@ -13,10 +13,12 @@ type routeMatchCacheKey struct {
 	alertType string
 }
 
-// routeMatchResult is a cached route match. rule is nil if no rule matches.
+// routeMatchResult is a cached route match. rule is nil if no rule matches. pattern is the value of the rule that
+// matched (empty for match-all rules).
 type routeMatchResult struct {
 	rule      *RoutingRule
 	matchType types.RouteMatchType
+	pattern   string
 }
 
 // routeMatchCache is a thread-safe cache of route match results, with a maximum size. When the cache is full,

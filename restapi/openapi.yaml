@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Slack Manager REST API
-  version: 0.35.0
+  version: 0.36.0
   summary: Send alerts to Slack Manager, which groups them into issues in Slack channels.
   description: |
     The REST API of the Slack Manager core library (`github.com/slackmgr/core/restapi`). It accepts alerts
@@ -1376,7 +1376,7 @@ components:
           description: The unique rule name.
         description:
           type: string
-          description: The rule description, or the rule name if it has none.
+          description: The rule description. Empty if the rule has none.
         owner:
           type: string
           description: The owner of the rule (free text, typically a team). Empty if the rule has no owner.
@@ -1406,7 +1406,7 @@ components:
       type: object
       description: |
         The routing rule that matches a route key. `matchType` and `rule` are only present when `matched` is
-        `true`.
+        `true`, and `pattern` when a rule other than a catch-all rule matched.
       required: [routeKey, alertType, matched]
       properties:
         routeKey:
@@ -1425,6 +1425,14 @@ components:
           description: |
             The kind of match that selected the rule. `matchAll` means a catch-all rule matched, so the route
             key is typically not explicitly owned by anyone.
+        pattern:
+          type: string
+          description: |
+            The value of the rule that matched the route key: the exact value (`equals`), the prefix (`prefix`) or
+            the regular expression (`regex`), as listed in the rule's `equals`, `hasPrefix` or `matchesRegex` in
+            `GET /mappings` (exact values and prefixes in lower case, regular expressions with the `(?i)` flag).
+            When several values of the rule match, it is the first one in the rule's list. Omitted for `matchAll`.
+          example: payments-
         rule:
           $ref: '#/components/schemas/RouteMatchRule'
 

@@ -27,21 +27,15 @@ type mappingRule struct {
 	MatchAll     bool     `json:"matchAll"`
 }
 
-// handleMappings returns the routing rules, in the order they are evaluated. The rule name is used when the
-// description is empty.
+// handleMappings returns the routing rules, in the order they are evaluated.
 func (s *Server) handleMappings(c *gin.Context) {
 	rules := s.apiSettings.Load().RoutingRules
 	mappings := &mappingsResponse{Rules: make([]*mappingRule, 0, len(rules))}
 
 	for _, rule := range rules {
-		description := rule.Description
-		if description == "" {
-			description = rule.Name
-		}
-
 		mappings.Rules = append(mappings.Rules, &mappingRule{
 			Name:         rule.Name,
-			Description:  description,
+			Description:  rule.Description,
 			Owner:        rule.Owner,
 			AlertType:    rule.AlertType,
 			Equals:       rule.Equals,
@@ -79,16 +73,17 @@ func (s *Server) handleMappingsMatch(c *gin.Context) {
 
 	result := &types.RouteMatch{RouteKey: routeKey, AlertType: alertType}
 
-	if rule, matchType, ok := s.apiSettings.Load().MatchRule(routeKey, alertType, s.logger); ok {
+	if match, ok := s.apiSettings.Load().MatchRule(routeKey, alertType, s.logger); ok {
 		result.Matched = true
-		result.MatchType = matchType
+		result.MatchType = match.Type
+		result.Pattern = match.Pattern
 		result.Rule = &types.RouteMatchRule{
-			Name:        rule.Name,
-			Description: rule.Description,
-			Owner:       rule.Owner,
-			AlertType:   rule.AlertType,
-			Channel:     rule.Channel,
-			ChannelName: s.managedChannelName(rule.Channel),
+			Name:        match.Rule.Name,
+			Description: match.Rule.Description,
+			Owner:       match.Rule.Owner,
+			AlertType:   match.Rule.AlertType,
+			Channel:     match.Rule.Channel,
+			ChannelName: s.managedChannelName(match.Rule.Channel),
 		}
 	}
 

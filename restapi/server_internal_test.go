@@ -368,8 +368,8 @@ func TestServer_HandleMappings(t *testing.T) {
 
 		assert.Equal(t, map[string]any{
 			"name":         "catch-all",
-			"description":  "catch-all", // falls back to the rule name
-			"owner":        "",          // no default owner
+			"description":  "", // no fallback to the rule name
+			"owner":        "", // no default owner
 			"alertType":    "",
 			"equals":       nil,
 			"hasPrefix":    nil,
@@ -467,7 +467,7 @@ func TestServer_HandleMappingsMatch(t *testing.T) {
 			name:  "prefix match with owner and channel name",
 			query: "?routeKey=Payments-API",
 			want: &types.RouteMatch{
-				RouteKey: "payments-api", Matched: true, MatchType: types.RouteMatchPrefix,
+				RouteKey: "payments-api", Matched: true, MatchType: types.RouteMatchPrefix, Pattern: "payments-",
 				Rule: &types.RouteMatchRule{
 					Name: "payments", Description: "Payments alerts", Owner: "Team Payments",
 					Channel: "C111111111", ChannelName: "payments-alerts",
@@ -478,7 +478,7 @@ func TestServer_HandleMappingsMatch(t *testing.T) {
 			name:  "alert type selects typed rule",
 			query: "?routeKey=payments-api&alertType=%20Security%20",
 			want: &types.RouteMatch{
-				RouteKey: "payments-api", AlertType: "security", Matched: true, MatchType: types.RouteMatchPrefix,
+				RouteKey: "payments-api", AlertType: "security", Matched: true, MatchType: types.RouteMatchPrefix, Pattern: "payments-",
 				Rule: &types.RouteMatchRule{
 					Name: "payments-security", Owner: "Team Security", AlertType: "security",
 					Channel: "C222222222", ChannelName: "security-alerts",
@@ -489,7 +489,7 @@ func TestServer_HandleMappingsMatch(t *testing.T) {
 			name:  "exact match without owner, in an unmanaged channel",
 			query: "?routeKey=exact-key",
 			want: &types.RouteMatch{
-				RouteKey: "exact-key", Matched: true, MatchType: types.RouteMatchEquals,
+				RouteKey: "exact-key", Matched: true, MatchType: types.RouteMatchEquals, Pattern: "exact-key",
 				Rule: &types.RouteMatchRule{Name: "exact", Channel: "C333333333"},
 			},
 		},
@@ -497,7 +497,7 @@ func TestServer_HandleMappingsMatch(t *testing.T) {
 			name:  "regex match with escaped route key",
 			query: "?routeKey=dev-a%2Fb%26c",
 			want: &types.RouteMatch{
-				RouteKey: "dev-a/b&c", Matched: true, MatchType: types.RouteMatchRegex,
+				RouteKey: "dev-a/b&c", Matched: true, MatchType: types.RouteMatchRegex, Pattern: "(?i)^dev-.*$",
 				Rule: &types.RouteMatchRule{Name: "regex", Channel: "C111111111", ChannelName: "payments-alerts"},
 			},
 		},

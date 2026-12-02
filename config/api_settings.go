@@ -11,8 +11,6 @@ import (
 )
 
 const (
-	keyIsEmpty = "key is empty"
-
 	// MaxRouteMatchCacheSize is the maximum number of route key and alert type combinations whose match result
 	// is cached by [APISettings.Match] and [APISettings.MatchRule]. When the cache is full, the oldest entry is
 	// evicted (FIFO). The cache is reset when new settings are applied.
@@ -335,16 +333,31 @@ func (s *APISettings) Match(routeKey, alertType string, logger types.Logger) (st
 	return result.rule.Channel, true
 }
 
+// RuleMatch is the result of [APISettings.MatchRule]: the routing rule that a route key matches, and how.
+type RuleMatch struct {
+	// Rule is a copy of the matching routing rule.
+	Rule *RoutingRule
+
+	// Type is the kind of match that selected the rule.
+	Type types.RouteMatchType
+
+	// Pattern is the value of the rule that matched the route key: the exact value (Equals), the prefix
+	// (HasPrefix) or the regular expression (MatchesRegex), as normalized by [APISettings.InitAndValidate].
+	// When several values of the rule match, it is the first one in the rule's list. Empty for a match-all rule.
+	Pattern string
+}
+
 // MatchRule finds the routing rule for a route key and alert type, using the same rules and
-// precedence as [APISettings.Match]. It returns a copy of the matching rule, the kind of match
-// that selected it, and true; or (nil, "", false) if no rule matches.
-func (s *APISettings) MatchRule(routeKey, alertType string, logger types.Logger) (*RoutingRule, types.RouteMatchType, bool) {
+// precedence as [APISettings.Match]. It returns the matching rule (a copy), the kind of match
+// that selected it and the value of the rule that matched, and true; or (nil, false) if no
+// rule matches.
+func (s *APISettings) MatchRule(routeKey, alertType string, logger types.Logger) (*RuleMatch, bool) {
 	result := s.match(routeKey, alertType, logger)
 	if result.rule == nil {
-		return nil, "", false
+		return nil, false
 	}
 
-	return result.rule.clone(), result.matchType, true
+	return &RuleMatch{Rule: result.rule.clone(), Type: result.matchType, Pattern: result.pattern}, true
 }
 
 // match normalizes the route key and alert type, and returns the (cached) matching rule. The returned rule is
@@ -358,15 +371,14 @@ func (s *APISettings) match(routeKey, alertType string, logger types.Logger) rou
 		return result
 	}
 
-	rule, matchType, reason := s.matchRoutingRule(routeKey, alertType)
-	result := routeMatchResult{rule: rule, matchType: matchType}
+	result, reason := s.matchRoutingRule(routeKey, alertType)
 
 	// Concurrent misses for the same key may both evaluate the rules. The result is the same, and add ignores
 	// keys that are already cached.
 	s.ruleMatchCache.add(key, result)
 
-	if rule != nil {
-		logger.Debugf("Matched route key '%s' and alert type '%s' to rule %s (channel %s): %s", routeKey, alertType, rule.Name, rule.Channel, reason)
+	if result.rule != nil {
+		logger.Debugf("Matched route key '%s' and alert type '%s' to rule %s (channel %s): %s", routeKey, alertType, result.rule.Name, result.rule.Channel, reason)
 	} else {
 		logger.Debugf("No matching route found for key '%s' and alert type '%s'", routeKey, alertType)
 	}
@@ -374,128 +386,75 @@ func (s *APISettings) match(routeKey, alertType string, logger types.Logger) rou
 	return result
 }
 
-func (s *APISettings) matchRoutingRule(key, alertType string) (*RoutingRule, types.RouteMatchType, string) {
+// matchRoutingRule evaluates the rules in precedence order, and returns the match (with a nil rule if none
+// matches) and the reason, for logging.
+func (s *APISettings) matchRoutingRule(key, alertType string) (routeMatchResult, string) {
 	if len(s.RoutingRules) == 0 {
-		return nil, "", "no rules defined"
+		return routeMatchResult{}, "no rules defined"
 	}
 
-	// Evaluate exact (equals) matches first
-	if rule, reason := s.findRuleWithEqualsMatch(key, alertType); rule != nil {
-		return rule, types.RouteMatchEquals, reason
-	}
+	if key != "" {
+		levels := []struct {
+			matchType types.RouteMatchType
+			match     func(*RoutingRule, string) (string, bool)
+		}{
+			{types.RouteMatchEquals, (*RoutingRule).matchEquals},
+			{types.RouteMatchPrefix, (*RoutingRule).matchPrefix},
+			{types.RouteMatchRegex, (*RoutingRule).matchRegex},
+		}
 
-	// Then evaluate prefix matches
-	if rule, reason := s.findRuleWithPrefixMatch(key, alertType); rule != nil {
-		return rule, types.RouteMatchPrefix, reason
-	}
-
-	// Then evaluate regex matches
-	if rule, reason := s.findRuleWithRegexMatch(key, alertType); rule != nil {
-		return rule, types.RouteMatchRegex, reason
+		for _, level := range levels {
+			if result, reason := s.findRule(key, alertType, level.matchType, level.match); result.rule != nil {
+				return result, reason
+			}
+		}
 	}
 
 	// Finally, try to find a match-all rule
-	if rule, reason := s.findRuleWithMatchAll(alertType); rule != nil {
-		return rule, types.RouteMatchAll, reason
-	}
-
-	return nil, "", "no matching rule found"
+	return s.findRuleWithMatchAll(alertType)
 }
 
-func (s *APISettings) findRuleWithEqualsMatch(key, alertType string) (*RoutingRule, string) {
-	if key == "" {
-		return nil, keyIsEmpty
-	}
+// findRule returns the first rule that matches the key with match and has the alert type, or else the first
+// rule that matches the key and has no alert type.
+func (s *APISettings) findRule(key, alertType string, matchType types.RouteMatchType, match func(*RoutingRule, string) (string, bool)) (routeMatchResult, string) {
+	var emptyAlertTypeMatch routeMatchResult
 
-	var emptyAlertTypeMatch *RoutingRule
-
-	// If we find a rule that matches both key and alert type, return it immediately
-	// If we find a rule that matches the key, but has an empty alert type, return it if no other rule matches both key and alert type
 	for _, rule := range s.RoutingRules {
-		if rule.matchEquals(key) {
-			if alertType == rule.AlertType {
-				return rule, "exact match for key, exact match for alert type"
-			} else if rule.AlertType == "" && emptyAlertTypeMatch == nil {
-				emptyAlertTypeMatch = rule
-			}
+		pattern, ok := match(rule, key)
+		if !ok {
+			continue
+		}
+
+		if alertType == rule.AlertType {
+			return routeMatchResult{rule: rule, matchType: matchType, pattern: pattern}, fmt.Sprintf("%s match for key, exact match for alert type", matchType)
+		} else if rule.AlertType == "" && emptyAlertTypeMatch.rule == nil {
+			emptyAlertTypeMatch = routeMatchResult{rule: rule, matchType: matchType, pattern: pattern}
 		}
 	}
 
-	if emptyAlertTypeMatch != nil {
-		return emptyAlertTypeMatch, "exact match for key, no match for alert type"
+	if emptyAlertTypeMatch.rule != nil {
+		return emptyAlertTypeMatch, fmt.Sprintf("%s match for key, no match for alert type", matchType)
 	}
 
-	return nil, "no exact match found"
+	return routeMatchResult{}, fmt.Sprintf("no %s match found", matchType)
 }
 
-func (s *APISettings) findRuleWithPrefixMatch(key, alertType string) (*RoutingRule, string) {
-	if key == "" {
-		return nil, keyIsEmpty
-	}
-
-	var emptyAlertTypeMatch *RoutingRule
-
-	// If we find a rule that matches both key prefix and alert type, return it immediately
-	// If we find a rule that matches the key prefix, but has an empty alert type, return it if no other rule matches both key prefix and alert type
-	for _, rule := range s.RoutingRules {
-		if rule.matchPrefix(key) {
-			if alertType == rule.AlertType {
-				return rule, "prefix match for key, exact match for alert type"
-			} else if rule.AlertType == "" && emptyAlertTypeMatch == nil {
-				emptyAlertTypeMatch = rule
-			}
-		}
-	}
-
-	if emptyAlertTypeMatch != nil {
-		return emptyAlertTypeMatch, "prefix match for key, no match for alert type"
-	}
-
-	return nil, "no prefix match found"
-}
-
-func (s *APISettings) findRuleWithRegexMatch(key, alertType string) (*RoutingRule, string) {
-	if key == "" {
-		return nil, keyIsEmpty
-	}
-
-	var emptyAlertTypeMatch *RoutingRule
-
-	// If we find a rule that regex matches both key and alert type, return it immediately
-	// If we find a rule that regex matches the key, but has an empty alert type, return it if no other rule matches both key regex and alert type
-	for _, rule := range s.RoutingRules {
-		if rule.matchRegex(key) {
-			if alertType == rule.AlertType {
-				return rule, "regex match for key, exact match for alert type"
-			} else if rule.AlertType == "" && emptyAlertTypeMatch == nil {
-				emptyAlertTypeMatch = rule
-			}
-		}
-	}
-
-	if emptyAlertTypeMatch != nil {
-		return emptyAlertTypeMatch, "regex match for key, no match for alert type"
-	}
-
-	return nil, "no regex match found"
-}
-
-func (s *APISettings) findRuleWithMatchAll(alertType string) (*RoutingRule, string) {
+func (s *APISettings) findRuleWithMatchAll(alertType string) (routeMatchResult, string) {
 	// First try to find a match-all rule with the correct alert type
 	for _, rule := range s.RoutingRules {
 		if rule.MatchAll && alertType == rule.AlertType {
-			return rule, "match-all rule with exact alert type"
+			return routeMatchResult{rule: rule, matchType: types.RouteMatchAll}, "match-all rule with exact alert type"
 		}
 	}
 
 	// Then try to find a match-all rule with an empty alert type
 	for _, rule := range s.RoutingRules {
 		if rule.MatchAll && rule.AlertType == "" {
-			return rule, "match-all rule with no alert type"
+			return routeMatchResult{rule: rule, matchType: types.RouteMatchAll}, "match-all rule with no alert type"
 		}
 	}
 
-	return nil, "no match-all rule found"
+	return routeMatchResult{}, "no matching rule found"
 }
 
 // clone returns a copy of the rule that shares no slices with it.
@@ -509,28 +468,35 @@ func (r *RoutingRule) clone() *RoutingRule {
 	return &c
 }
 
-func (r *RoutingRule) matchEquals(key string) bool {
-	return slices.Contains(r.Equals, key)
+// matchEquals returns the exact value of the rule that equals key, if any.
+func (r *RoutingRule) matchEquals(key string) (string, bool) {
+	if slices.Contains(r.Equals, key) {
+		return key, true
+	}
+
+	return "", false
 }
 
-func (r *RoutingRule) matchPrefix(key string) bool {
+// matchPrefix returns the first prefix of the rule that key starts with, if any.
+func (r *RoutingRule) matchPrefix(key string) (string, bool) {
 	for _, s := range r.HasPrefix {
 		if strings.HasPrefix(key, s) {
-			return true
+			return s, true
 		}
 	}
 
-	return false
+	return "", false
 }
 
-func (r *RoutingRule) matchRegex(key string) bool {
-	for _, regex := range r.regex {
+// matchRegex returns the first regular expression of the rule that key matches, if any.
+func (r *RoutingRule) matchRegex(key string) (string, bool) {
+	for i, regex := range r.regex {
 		if regex.MatchString(key) {
-			return true
+			return r.MatchesRegex[i], true
 		}
 	}
 
-	return false
+	return "", false
 }
 
 func allItemsAreEmpty(items []string) bool {

@@ -619,10 +619,11 @@ func TestAPISettings_MatchRule(t *testing.T) {
 
 	settings := &config.APISettings{
 		RoutingRules: []*config.RoutingRule{
-			{Name: "exact", Owner: "team-exact", Description: "Exact", Equals: []string{"exact-key"}, Channel: "C1111111111"},
+			{Name: "exact", Owner: "team-exact", Description: "Exact", Equals: []string{"other-key", "Exact-Key"}, Channel: "C1111111111"},
 			{Name: "exact-typed", Owner: "team-security", AlertType: "security", Equals: []string{"exact-key"}, Channel: "C2222222222"},
-			{Name: "prefix", Owner: "team-prefix", HasPrefix: []string{"prod-"}, Channel: "C3333333333"},
-			{Name: "regex", MatchesRegex: []string{"^dev-.*-test$"}, Channel: "C4444444444"},
+			{Name: "prefix", Owner: "team-prefix", HasPrefix: []string{"stage-", "PROD-", "prod-a"}, Channel: "C3333333333"},
+			{Name: "regex", MatchesRegex: []string{"^x$", "^dev-.*-test$", "^dev-"}, Channel: "C4444444444"},
+			{Name: "regex-with-flag", MatchesRegex: []string{"(?i)^qa-"}, Channel: "C4444444444"},
 			{Name: "catch-all", MatchAll: true, Channel: "C5555555555"},
 		},
 	}
@@ -637,45 +638,49 @@ func TestAPISettings_MatchRule(t *testing.T) {
 		wantRule      string
 		wantOwner     string
 		wantMatchType types.RouteMatchType
+		wantPattern   string
 	}{
-		{name: "exact match", routeKey: "exact-key", wantRule: "exact", wantOwner: "team-exact", wantMatchType: types.RouteMatchEquals},
-		{name: "exact match with alert type", routeKey: " EXACT-KEY ", alertType: "Security", wantRule: "exact-typed", wantOwner: "team-security", wantMatchType: types.RouteMatchEquals},
-		{name: "prefix match", routeKey: "prod-api", wantRule: "prefix", wantOwner: "team-prefix", wantMatchType: types.RouteMatchPrefix},
-		{name: "regex match without owner", routeKey: "dev-foo-test", wantRule: "regex", wantMatchType: types.RouteMatchRegex},
-		{name: "catch-all match", routeKey: "unknown", wantRule: "catch-all", wantMatchType: types.RouteMatchAll},
+		{name: "exact match", routeKey: "exact-key", wantRule: "exact", wantOwner: "team-exact", wantMatchType: types.RouteMatchEquals, wantPattern: "exact-key"},
+		{name: "exact match with alert type", routeKey: " EXACT-KEY ", alertType: "Security", wantRule: "exact-typed", wantOwner: "team-security", wantMatchType: types.RouteMatchEquals, wantPattern: "exact-key"},
+		{name: "prefix match returns the first matching prefix", routeKey: "Prod-API", wantRule: "prefix", wantOwner: "team-prefix", wantMatchType: types.RouteMatchPrefix, wantPattern: "prod-"},
+		{name: "regex match returns the first matching regex", routeKey: "dev-foo-test", wantRule: "regex", wantMatchType: types.RouteMatchRegex, wantPattern: "(?i)^dev-.*-test$"},
+		{name: "regex match with the case flag configured", routeKey: "QA-1", wantRule: "regex-with-flag", wantMatchType: types.RouteMatchRegex, wantPattern: "(?i)^qa-"},
+		{name: "catch-all match has no pattern", routeKey: "unknown", wantRule: "catch-all", wantMatchType: types.RouteMatchAll},
+		{name: "empty route key matches the catch-all rule", routeKey: "  ", wantRule: "catch-all", wantMatchType: types.RouteMatchAll},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rule, matchType, matched := settings.MatchRule(tt.routeKey, tt.alertType, logger)
+			match, matched := settings.MatchRule(tt.routeKey, tt.alertType, logger)
 			require.True(t, matched)
-			require.NotNil(t, rule)
-			assert.Equal(t, tt.wantRule, rule.Name)
-			assert.Equal(t, tt.wantOwner, rule.Owner)
-			assert.Equal(t, tt.wantMatchType, matchType)
+			require.NotNil(t, match)
+			require.NotNil(t, match.Rule)
+			assert.Equal(t, tt.wantRule, match.Rule.Name)
+			assert.Equal(t, tt.wantOwner, match.Rule.Owner)
+			assert.Equal(t, tt.wantMatchType, match.Type)
+			assert.Equal(t, tt.wantPattern, match.Pattern)
 
 			// The same lookup (now cached) gives the same result.
-			rule2, matchType2, matched2 := settings.MatchRule(tt.routeKey, tt.alertType, logger)
-			assert.True(t, matched2)
-			assert.Equal(t, rule, rule2)
-			assert.Equal(t, matchType, matchType2)
+			again, matched := settings.MatchRule(tt.routeKey, tt.alertType, logger)
+			assert.True(t, matched)
+			assert.Equal(t, match, again)
 		})
 	}
 
 	t.Run("returns a copy of the rule", func(t *testing.T) {
 		t.Parallel()
 
-		rule, _, matched := settings.MatchRule("exact-key", "", logger)
+		match, matched := settings.MatchRule("exact-key", "", logger)
 		require.True(t, matched)
 
-		rule.Owner = "changed"
-		rule.Equals[0] = "changed"
+		match.Rule.Owner = "changed"
+		match.Rule.Equals[0] = "changed"
 
-		again, _, _ := settings.MatchRule("exact-key", "", logger)
-		assert.Equal(t, "team-exact", again.Owner)
-		assert.Equal(t, []string{"exact-key"}, again.Equals)
+		again, _ := settings.MatchRule("exact-key", "", logger)
+		assert.Equal(t, "team-exact", again.Rule.Owner)
+		assert.Equal(t, []string{"other-key", "exact-key"}, again.Rule.Equals)
 	})
 
 	t.Run("no match", func(t *testing.T) {
@@ -686,10 +691,24 @@ func TestAPISettings_MatchRule(t *testing.T) {
 		}
 		require.NoError(t, noCatchAll.InitAndValidate(logger))
 
-		rule, matchType, matched := noCatchAll.MatchRule("other", "", logger)
+		match, matched := noCatchAll.MatchRule("other", "", logger)
 		assert.False(t, matched)
-		assert.Nil(t, rule)
-		assert.Empty(t, matchType)
+		assert.Nil(t, match)
+
+		match, matched = noCatchAll.MatchRule("", "", logger)
+		assert.False(t, matched)
+		assert.Nil(t, match)
+	})
+
+	t.Run("no rules", func(t *testing.T) {
+		t.Parallel()
+
+		empty := &config.APISettings{}
+		require.NoError(t, empty.InitAndValidate(logger))
+
+		match, matched := empty.MatchRule("key", "", logger)
+		assert.False(t, matched)
+		assert.Nil(t, match)
 	})
 }
 

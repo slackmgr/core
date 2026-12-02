@@ -26,13 +26,14 @@ func TestRouteMatchCache(t *testing.T) {
 		_, ok := c.get(key(1))
 		assert.False(t, ok)
 
-		c.add(key(1), routeMatchResult{rule: rule, matchType: types.RouteMatchEquals})
+		c.add(key(1), routeMatchResult{rule: rule, matchType: types.RouteMatchEquals, pattern: "key-1"})
 		c.add(key(2), routeMatchResult{}) // a cached non-match
 
 		result, ok := c.get(key(1))
 		require.True(t, ok)
 		assert.Same(t, rule, result.rule)
 		assert.Equal(t, types.RouteMatchEquals, result.matchType)
+		assert.Equal(t, "key-1", result.pattern)
 
 		result, ok = c.get(key(2))
 		require.True(t, ok)
