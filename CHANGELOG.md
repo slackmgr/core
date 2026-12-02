@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-02
+
+### Added
+- `GET /mappings/match?routeKey=<key>[&alertType=<type>]`: returns the routing rule that alerts with the route key (and alert type) are routed by, as a `types.RouteMatch` (match type, rule name, description, owner, alert type, channel ID and name). It uses the same matching as alert routing, so other applications can determine the owner of a route key. No match is HTTP 200 with `matched: false`. Requires the `config:read` scope. Documented in the OpenAPI spec
+- Optional `owner` field on routing rules (`RoutingRule.Owner`): free text, typically a team, with no default. Returned by `GET /mappings/match` and `GET /mappings`
+- `APISettings.MatchRule`: like `Match`, but returns (a copy of) the matching rule and the kind of match
+
+### Changed
+- `GET /mappings` is no longer described as a legacy format: it is the regular way to list the routing rules, in a format compatible with the earlier Slack Manager API
+- Requires `github.com/slackmgr/types` v0.16.0
+
+### Fixed
+- The route match cache of `APISettings.Match` had no size limit, so alerts with many distinct route keys or alert types grew it without bound until the settings were reloaded. It now holds at most `MaxRouteMatchCacheSize` (10000) entries, and evicts the oldest first
+- Route match cache keys could collide: the key was the route key and alert type joined by `:`, so e.g. route key `a:b` with alert type `c` and route key `a` with alert type `b:c` shared a cached channel. The key is now a struct of both values
+- `APISettings.Match` panicked on settings that were not initialized with `InitAndValidate` (a write to a nil map). It now matches without caching
+
 ## [0.33.1] - 2026-11-30
 
 ### Fixed
@@ -713,7 +729,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.33.1...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/slackmgr/core/compare/v0.33.1...v0.34.0
 [0.33.1]: https://github.com/slackmgr/core/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/slackmgr/core/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/slackmgr/core/compare/v0.31.0...v0.32.0
