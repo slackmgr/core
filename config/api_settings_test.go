@@ -281,6 +281,7 @@ func TestAPISettings_InitAndValidate_NormalizesValues(t *testing.T) {
 		RoutingRules: []*config.RoutingRule{
 			{
 				Name:      "  test-rule  ",
+				Owner:     "  Team Payments  ",
 				AlertType: "  SECURITY  ",
 				Equals:    []string{"  KEY1  ", "KEY2"},
 				HasPrefix: []string{"  PREFIX-  "},
@@ -294,6 +295,7 @@ func TestAPISettings_InitAndValidate_NormalizesValues(t *testing.T) {
 
 	rule := settings.RoutingRules[0]
 	assert.Equal(t, "test-rule", rule.Name)
+	assert.Equal(t, "Team Payments", rule.Owner, "owner is trimmed, but keeps its case")
 	assert.Equal(t, "security", rule.AlertType)
 	assert.Equal(t, []string{"key1", "key2"}, rule.Equals)
 	assert.Equal(t, []string{"prefix-"}, rule.HasPrefix)
@@ -572,6 +574,123 @@ func TestAPISettings_Match_AlertTypePrecedence(t *testing.T) {
 	channel, matched = settings.Match("key1", "other", logger)
 	assert.True(t, matched)
 	assert.Equal(t, "C2222222222", channel)
+}
+
+func TestAPISettings_Match_NoCacheKeyCollisions(t *testing.T) {
+	t.Parallel()
+
+	// With a concatenated "routeKey:alertType" cache key, both lookups below would share the key "a:b:c".
+	settings := &config.APISettings{
+		RoutingRules: []*config.RoutingRule{
+			{Name: "rule-1", AlertType: "c", Equals: []string{"a:b"}, Channel: "C1111111111"},
+			{Name: "rule-2", AlertType: "b:c", Equals: []string{"a"}, Channel: "C2222222222"},
+		},
+	}
+
+	logger := &mockLogger{}
+	require.NoError(t, settings.InitAndValidate(logger))
+
+	channel, matched := settings.Match("a:b", "c", logger)
+	assert.True(t, matched)
+	assert.Equal(t, "C1111111111", channel)
+
+	channel, matched = settings.Match("a", "b:c", logger)
+	assert.True(t, matched)
+	assert.Equal(t, "C2222222222", channel)
+}
+
+func TestAPISettings_Match_Uninitialized(t *testing.T) {
+	t.Parallel()
+
+	// Settings that were never initialized have no cache, but can still be matched.
+	settings := &config.APISettings{
+		RoutingRules: []*config.RoutingRule{
+			{Name: "rule", Equals: []string{"key"}, Channel: "C1111111111"},
+		},
+	}
+
+	channel, matched := settings.Match("key", "", &mockLogger{})
+	assert.True(t, matched)
+	assert.Equal(t, "C1111111111", channel)
+}
+
+func TestAPISettings_MatchRule(t *testing.T) {
+	t.Parallel()
+
+	settings := &config.APISettings{
+		RoutingRules: []*config.RoutingRule{
+			{Name: "exact", Owner: "team-exact", Description: "Exact", Equals: []string{"exact-key"}, Channel: "C1111111111"},
+			{Name: "exact-typed", Owner: "team-security", AlertType: "security", Equals: []string{"exact-key"}, Channel: "C2222222222"},
+			{Name: "prefix", Owner: "team-prefix", HasPrefix: []string{"prod-"}, Channel: "C3333333333"},
+			{Name: "regex", MatchesRegex: []string{"^dev-.*-test$"}, Channel: "C4444444444"},
+			{Name: "catch-all", MatchAll: true, Channel: "C5555555555"},
+		},
+	}
+
+	logger := &mockLogger{}
+	require.NoError(t, settings.InitAndValidate(logger))
+
+	tests := []struct {
+		name          string
+		routeKey      string
+		alertType     string
+		wantRule      string
+		wantOwner     string
+		wantMatchType types.RouteMatchType
+	}{
+		{name: "exact match", routeKey: "exact-key", wantRule: "exact", wantOwner: "team-exact", wantMatchType: types.RouteMatchEquals},
+		{name: "exact match with alert type", routeKey: " EXACT-KEY ", alertType: "Security", wantRule: "exact-typed", wantOwner: "team-security", wantMatchType: types.RouteMatchEquals},
+		{name: "prefix match", routeKey: "prod-api", wantRule: "prefix", wantOwner: "team-prefix", wantMatchType: types.RouteMatchPrefix},
+		{name: "regex match without owner", routeKey: "dev-foo-test", wantRule: "regex", wantMatchType: types.RouteMatchRegex},
+		{name: "catch-all match", routeKey: "unknown", wantRule: "catch-all", wantMatchType: types.RouteMatchAll},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rule, matchType, matched := settings.MatchRule(tt.routeKey, tt.alertType, logger)
+			require.True(t, matched)
+			require.NotNil(t, rule)
+			assert.Equal(t, tt.wantRule, rule.Name)
+			assert.Equal(t, tt.wantOwner, rule.Owner)
+			assert.Equal(t, tt.wantMatchType, matchType)
+
+			// The same lookup (now cached) gives the same result.
+			rule2, matchType2, matched2 := settings.MatchRule(tt.routeKey, tt.alertType, logger)
+			assert.True(t, matched2)
+			assert.Equal(t, rule, rule2)
+			assert.Equal(t, matchType, matchType2)
+		})
+	}
+
+	t.Run("returns a copy of the rule", func(t *testing.T) {
+		t.Parallel()
+
+		rule, _, matched := settings.MatchRule("exact-key", "", logger)
+		require.True(t, matched)
+
+		rule.Owner = "changed"
+		rule.Equals[0] = "changed"
+
+		again, _, _ := settings.MatchRule("exact-key", "", logger)
+		assert.Equal(t, "team-exact", again.Owner)
+		assert.Equal(t, []string{"exact-key"}, again.Equals)
+	})
+
+	t.Run("no match", func(t *testing.T) {
+		t.Parallel()
+
+		noCatchAll := &config.APISettings{
+			RoutingRules: []*config.RoutingRule{{Name: "exact", Equals: []string{"key"}, Channel: "C1111111111"}},
+		}
+		require.NoError(t, noCatchAll.InitAndValidate(logger))
+
+		rule, matchType, matched := noCatchAll.MatchRule("other", "", logger)
+		assert.False(t, matched)
+		assert.Nil(t, rule)
+		assert.Empty(t, matchType)
+	})
 }
 
 func TestRoutingRule_ValidChannelIDFormats(t *testing.T) {

@@ -520,8 +520,9 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 	alertsTest.POST("/alerts-test", s.handleAlertsTest)
 	alertsTest.POST("/alerts-test/:slackChannelId", s.handleAlertsTest)
 
-	// Route mappings (legacy format)
+	// Routing rules, and the rule that matches a route key
 	configRead.GET("/mappings", s.handleMappings)
+	configRead.GET("/mappings/match", s.handleMappingsMatch)
 
 	// List channels managed by Slack Manager
 	configRead.GET("/channels", s.handleChannels)

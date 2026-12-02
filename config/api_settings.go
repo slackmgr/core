@@ -6,13 +6,17 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/slackmgr/types"
 )
 
 const (
 	keyIsEmpty = "key is empty"
+
+	// MaxRouteMatchCacheSize is the maximum number of route key and alert type combinations whose match result
+	// is cached by [APISettings.Match] and [APISettings.MatchRule]. When the cache is full, the oldest entry is
+	// evicted (FIFO). The cache is reset when new settings are applied.
+	MaxRouteMatchCacheSize = 10000
 )
 
 var slackChannelIDRegex = regexp.MustCompile(`^[0-9a-zA-Z]{9,15}$`)
@@ -68,8 +72,7 @@ type APISettings struct {
 	// and are replaced by a custom types.ChannelAuthorizer if the server has one.
 	AccessRules []*AccessRule `json:"accessRules" mapstructure:"accessRules" yaml:"accessRules"`
 
-	ruleMatchCache map[string]string
-	cacheLock      sync.RWMutex
+	ruleMatchCache *routeMatchCache
 	initialized    bool
 }
 
@@ -98,6 +101,7 @@ type APISettings struct {
 //
 //	routingRules:
 //	  - name: "security-alerts"
+//	    owner: "team-security"
 //	    alertType: "security"
 //	    hasPrefix: ["prod-", "staging-"]
 //	    channel: "C1234567890"  # #security-alerts
@@ -117,6 +121,12 @@ type RoutingRule struct {
 	// Description provides human-readable documentation for the rule.
 	// Does not affect routing behavior. Optional.
 	Description string `json:"description" mapstructure:"description" yaml:"description"`
+
+	// Owner is the owner of the rule, typically a team. It is free text, used by other
+	// applications to determine who owns a route key (see GET /mappings/match in the REST API).
+	// Does not affect routing behavior. Optional, with no default: an empty owner means that
+	// the owner is unknown. Surrounding whitespace is trimmed; the case is kept.
+	Owner string `json:"owner" mapstructure:"owner" yaml:"owner"`
 
 	// AlertType restricts this rule to alerts of a specific type. The value is
 	// case-insensitive and matched against the alert's type field. Common values
@@ -186,7 +196,7 @@ func (s *APISettings) Clone() (*APISettings, error) {
 //  4. Validates that each rule has at least one matching mechanism configured
 //  5. Validates that all channel IDs are valid Slack channel ID format
 //  6. Validates the API keys (see [APIKey]), the default channel access and the access rules (see [AccessRule])
-//  7. Initializes the route match cache for performance
+//  7. Initializes the route match cache for performance (see [MaxRouteMatchCacheSize])
 //
 // This method is idempotent - calling it multiple times on an already-initialized
 // APISettings has no effect. The API Server calls this internally when settings
@@ -214,6 +224,7 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 		ruleNames[r.Name] = struct{}{}
 
 		r.Description = strings.TrimSpace(r.Description)
+		r.Owner = strings.TrimSpace(r.Owner)
 
 		r.AlertType = strings.ToLower(strings.TrimSpace(r.AlertType))
 
@@ -283,7 +294,7 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 		return err
 	}
 
-	s.ruleMatchCache = make(map[string]string)
+	s.ruleMatchCache = newRouteMatchCache(MaxRouteMatchCacheSize)
 	s.initialized = true
 
 	logger.Infof("API settings initialized with %d routing rules, %d API keys and %d access rules (default channel access: %s)", len(s.RoutingRules), len(s.APIKeys), len(s.AccessRules), s.DefaultChannelAccess)
@@ -308,69 +319,87 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 // with no AlertType configured. This allows different alert types to be routed to different
 // channels even when they share the same route key.
 //
-// Results are cached in a thread-safe map for performance, as route matching occurs
-// frequently during alert processing. Both the route key and alert type are trimmed and
-// normalized to lowercase before matching.
+// Results are cached for performance, as route matching occurs frequently during alert
+// processing. The cache holds at most [MaxRouteMatchCacheSize] entries; when it is full, the
+// oldest entry is evicted (FIFO). Both the route key and alert type are trimmed and normalized
+// to lowercase before matching.
 //
 // Returns the target channel ID and true if a match is found, or ("", false) if no
 // routing rule matches the given route key and alert type.
 func (s *APISettings) Match(routeKey, alertType string, logger types.Logger) (string, bool) {
-	routeKey = strings.ToLower(strings.TrimSpace(routeKey))
-	alertType = strings.ToLower(strings.TrimSpace(alertType))
-	cacheKey := routeKey + ":" + alertType
-
-	// Check cache with read lock
-	s.cacheLock.RLock()
-	if channel, ok := s.ruleMatchCache[cacheKey]; ok {
-		s.cacheLock.RUnlock()
-		return channel, channel != ""
-	}
-	s.cacheLock.RUnlock()
-
-	// Acquire write lock and double-check cache
-	s.cacheLock.Lock()
-	defer s.cacheLock.Unlock()
-
-	// Double-check in case another goroutine added it while we waited for the lock
-	if channel, ok := s.ruleMatchCache[cacheKey]; ok {
-		return channel, channel != ""
+	result := s.match(routeKey, alertType, logger)
+	if result.rule == nil {
+		return "", false
 	}
 
-	if rule, reason := s.matchMappingRule(routeKey, alertType); rule != nil {
-		s.ruleMatchCache[cacheKey] = rule.Channel
-		logger.Debugf("Matched route key '%s' and alert type '%s' to rule %s (channel %s): %s", routeKey, alertType, rule.Name, rule.Channel, reason)
-		return rule.Channel, true
-	}
-
-	s.ruleMatchCache[cacheKey] = ""
-
-	logger.Debugf("No matching route found for key '%s' and alert type '%s'", routeKey, alertType)
-
-	return "", false
+	return result.rule.Channel, true
 }
 
-func (s *APISettings) matchMappingRule(key, alertType string) (*RoutingRule, string) {
+// MatchRule finds the routing rule for a route key and alert type, using the same rules and
+// precedence as [APISettings.Match]. It returns a copy of the matching rule, the kind of match
+// that selected it, and true; or (nil, "", false) if no rule matches.
+func (s *APISettings) MatchRule(routeKey, alertType string, logger types.Logger) (*RoutingRule, types.RouteMatchType, bool) {
+	result := s.match(routeKey, alertType, logger)
+	if result.rule == nil {
+		return nil, "", false
+	}
+
+	return result.rule.clone(), result.matchType, true
+}
+
+// match normalizes the route key and alert type, and returns the (cached) matching rule. The returned rule is
+// shared and must not be modified.
+func (s *APISettings) match(routeKey, alertType string, logger types.Logger) routeMatchResult {
+	routeKey = strings.ToLower(strings.TrimSpace(routeKey))
+	alertType = strings.ToLower(strings.TrimSpace(alertType))
+	key := routeMatchCacheKey{routeKey: routeKey, alertType: alertType}
+
+	if result, ok := s.ruleMatchCache.get(key); ok {
+		return result
+	}
+
+	rule, matchType, reason := s.matchRoutingRule(routeKey, alertType)
+	result := routeMatchResult{rule: rule, matchType: matchType}
+
+	// Concurrent misses for the same key may both evaluate the rules. The result is the same, and add ignores
+	// keys that are already cached.
+	s.ruleMatchCache.add(key, result)
+
+	if rule != nil {
+		logger.Debugf("Matched route key '%s' and alert type '%s' to rule %s (channel %s): %s", routeKey, alertType, rule.Name, rule.Channel, reason)
+	} else {
+		logger.Debugf("No matching route found for key '%s' and alert type '%s'", routeKey, alertType)
+	}
+
+	return result
+}
+
+func (s *APISettings) matchRoutingRule(key, alertType string) (*RoutingRule, types.RouteMatchType, string) {
 	if len(s.RoutingRules) == 0 {
-		return nil, "no rules defined"
+		return nil, "", "no rules defined"
 	}
 
 	// Evaluate exact (equals) matches first
 	if rule, reason := s.findRuleWithEqualsMatch(key, alertType); rule != nil {
-		return rule, reason
+		return rule, types.RouteMatchEquals, reason
 	}
 
 	// Then evaluate prefix matches
 	if rule, reason := s.findRuleWithPrefixMatch(key, alertType); rule != nil {
-		return rule, reason
+		return rule, types.RouteMatchPrefix, reason
 	}
 
-	// Then evalute regex matches
+	// Then evaluate regex matches
 	if rule, reason := s.findRuleWithRegexMatch(key, alertType); rule != nil {
-		return rule, reason
+		return rule, types.RouteMatchRegex, reason
 	}
 
 	// Finally, try to find a match-all rule
-	return s.findRuleWithMatchAll(alertType)
+	if rule, reason := s.findRuleWithMatchAll(alertType); rule != nil {
+		return rule, types.RouteMatchAll, reason
+	}
+
+	return nil, "", "no matching rule found"
 }
 
 func (s *APISettings) findRuleWithEqualsMatch(key, alertType string) (*RoutingRule, string) {
@@ -467,6 +496,17 @@ func (s *APISettings) findRuleWithMatchAll(alertType string) (*RoutingRule, stri
 	}
 
 	return nil, "no match-all rule found"
+}
+
+// clone returns a copy of the rule that shares no slices with it.
+func (r *RoutingRule) clone() *RoutingRule {
+	c := *r
+	c.Equals = slices.Clone(r.Equals)
+	c.HasPrefix = slices.Clone(r.HasPrefix)
+	c.MatchesRegex = slices.Clone(r.MatchesRegex)
+	c.regex = slices.Clone(r.regex)
+
+	return &c
 }
 
 func (r *RoutingRule) matchEquals(key string) bool {

@@ -681,11 +681,30 @@ func TestOpenAPISpec_Responses(t *testing.T) {
 			name: "get mappings", method: http.MethodGet, path: "/mappings",
 			setup: func(s *Server, _ *mockFifoQueueProducer, _ *mockChannelInfoProvider) {
 				s.apiSettings.Store(&coreconfig.APISettings{RoutingRules: []*coreconfig.RoutingRule{
-					{Name: "team-a", Equals: []string{"a"}, Channel: "C123"},
+					{Name: "team-a", Owner: "Team A", Equals: []string{"a"}, Channel: "C123"},
 					{Name: "fallback", MatchAll: true, Channel: "C456"},
 				}})
 			},
 			wantStatus: http.StatusOK,
+		},
+		{
+			name: "match route key", method: http.MethodGet, path: "/mappings/match?routeKey=a&alertType=security",
+			setup: func(s *Server, _ *mockFifoQueueProducer, _ *mockChannelInfoProvider) {
+				s.apiSettings.Store(&coreconfig.APISettings{RoutingRules: []*coreconfig.RoutingRule{
+					{Name: "team-a", Owner: "Team A", Description: "Team A alerts", AlertType: "security", Equals: []string{"a"}, Channel: "C123"},
+				}})
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "match route key without match", method: http.MethodGet, path: "/mappings/match?routeKey=unknown", wantStatus: http.StatusOK,
+		},
+		{
+			name: "match without route key", method: http.MethodGet, path: "/mappings/match", wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "match route key without scope", method: http.MethodGet, path: "/mappings/match?routeKey=a", authorization: bearer(testKeyWriter),
+			setup: enableAuth, wantStatus: http.StatusForbidden,
 		},
 		{
 			name: "get channels", method: http.MethodGet, path: "/channels", wantStatus: http.StatusOK,
@@ -901,8 +920,10 @@ func TestOpenAPISpec_SchemaFields(t *testing.T) {
 		"WebhookAfterClick":     reflect.TypeFor[types.WebhookAfterClick](),
 		"PrometheusWebhook":     reflect.TypeFor[PrometheusWebhook](),
 		"PrometheusAlert":       reflect.TypeFor[PrometheusAlert](),
-		"Mappings":              reflect.TypeFor[legacyAlertMappings](),
-		"MappingRule":           reflect.TypeFor[legacyMappingRule](),
+		"Mappings":              reflect.TypeFor[mappingsResponse](),
+		"MappingRule":           reflect.TypeFor[mappingRule](),
+		"RouteMatch":            reflect.TypeFor[types.RouteMatch](),
+		"RouteMatchRule":        reflect.TypeFor[types.RouteMatchRule](),
 		"ChannelSummary":        reflect.TypeFor[internal.ChannelSummary](),
 		"ErrorResponse":         reflect.TypeFor[errorResponse](),
 	}

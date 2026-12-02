@@ -325,7 +325,7 @@ func TestServer_HandleMappings(t *testing.T) {
 		return w, body
 	}
 
-	t.Run("returns routing rules in legacy format", func(t *testing.T) {
+	t.Run("returns routing rules", func(t *testing.T) {
 		t.Parallel()
 
 		server, _, _ := newTestServer(t)
@@ -334,6 +334,7 @@ func TestServer_HandleMappings(t *testing.T) {
 				{
 					Name:         "test-rule",
 					Description:  "Test rule",
+					Owner:        "Team Test",
 					Equals:       []string{"test"},
 					HasPrefix:    []string{"prefix-"},
 					MatchesRegex: []string{"^re-.*$"},
@@ -356,6 +357,7 @@ func TestServer_HandleMappings(t *testing.T) {
 		assert.Equal(t, map[string]any{
 			"teamName":     "test-rule",
 			"description":  "Test rule",
+			"owner":        "Team Test",
 			"alertType":    "",
 			"equals":       []any{"test"},
 			"hasPrefix":    []any{"prefix-"},
@@ -367,6 +369,7 @@ func TestServer_HandleMappings(t *testing.T) {
 		assert.Equal(t, map[string]any{
 			"teamName":     "catch-all",
 			"description":  "catch-all", // falls back to the rule name
+			"owner":        "",          // no default owner
 			"alertType":    "",
 			"equals":       nil,
 			"hasPrefix":    nil,
@@ -415,6 +418,157 @@ func TestServer_HandleMappings(t *testing.T) {
 	})
 }
 
+func TestServer_HandleMappingsMatch(t *testing.T) {
+	t.Parallel()
+
+	newServer := func(t *testing.T) *Server {
+		t.Helper()
+
+		server, _, channelInfo := newTestServer(t)
+		channelInfo.On("ManagedChannels").Return([]*internal.ChannelSummary{
+			{ID: "C111111111", Name: "payments-alerts"},
+			{ID: "C222222222", Name: "security-alerts"},
+		})
+
+		settings := &config.APISettings{
+			RoutingRules: []*config.RoutingRule{
+				{Name: "payments", Description: "Payments alerts", Owner: "Team Payments", HasPrefix: []string{"payments-"}, Channel: "C111111111"},
+				{Name: "payments-security", Owner: "Team Security", AlertType: "security", HasPrefix: []string{"payments-"}, Channel: "C222222222"},
+				{Name: "exact", Equals: []string{"exact-key"}, Channel: "C333333333"},
+				{Name: "regex", MatchesRegex: []string{"^dev-.*$"}, Channel: "C111111111"},
+				{Name: "catch-all", MatchAll: true, Channel: "C444444444"},
+			},
+		}
+		require.NoError(t, settings.InitAndValidate(&types.NoopLogger{}))
+		server.apiSettings.Store(settings)
+
+		return server
+	}
+
+	get := func(t *testing.T, server *Server, query string) *httptest.ResponseRecorder {
+		t.Helper()
+
+		router := gin.New()
+		router.GET("/mappings/match", server.handleMappingsMatch)
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/mappings/match"+query, nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		return w
+	}
+
+	tests := []struct {
+		name  string
+		query string
+		want  *types.RouteMatch
+	}{
+		{
+			name:  "prefix match with owner and channel name",
+			query: "?routeKey=Payments-API",
+			want: &types.RouteMatch{
+				RouteKey: "payments-api", Matched: true, MatchType: types.RouteMatchPrefix,
+				Rule: &types.RouteMatchRule{
+					Name: "payments", Description: "Payments alerts", Owner: "Team Payments",
+					Channel: "C111111111", ChannelName: "payments-alerts",
+				},
+			},
+		},
+		{
+			name:  "alert type selects typed rule",
+			query: "?routeKey=payments-api&alertType=%20Security%20",
+			want: &types.RouteMatch{
+				RouteKey: "payments-api", AlertType: "security", Matched: true, MatchType: types.RouteMatchPrefix,
+				Rule: &types.RouteMatchRule{
+					Name: "payments-security", Owner: "Team Security", AlertType: "security",
+					Channel: "C222222222", ChannelName: "security-alerts",
+				},
+			},
+		},
+		{
+			name:  "exact match without owner, in an unmanaged channel",
+			query: "?routeKey=exact-key",
+			want: &types.RouteMatch{
+				RouteKey: "exact-key", Matched: true, MatchType: types.RouteMatchEquals,
+				Rule: &types.RouteMatchRule{Name: "exact", Channel: "C333333333"},
+			},
+		},
+		{
+			name:  "regex match with escaped route key",
+			query: "?routeKey=dev-a%2Fb%26c",
+			want: &types.RouteMatch{
+				RouteKey: "dev-a/b&c", Matched: true, MatchType: types.RouteMatchRegex,
+				Rule: &types.RouteMatchRule{Name: "regex", Channel: "C111111111", ChannelName: "payments-alerts"},
+			},
+		},
+		{
+			name:  "catch-all match",
+			query: "?routeKey=unknown",
+			want: &types.RouteMatch{
+				RouteKey: "unknown", Matched: true, MatchType: types.RouteMatchAll,
+				Rule: &types.RouteMatchRule{Name: "catch-all", Channel: "C444444444"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := get(t, newServer(t), tt.query)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Contains(t, w.Header().Get("Content-Type"), "application/json")
+
+			got := &types.RouteMatch{}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), got))
+			assert.Equal(t, tt.want, got)
+		})
+	}
+
+	t.Run("no match", func(t *testing.T) {
+		t.Parallel()
+
+		server, _, _ := newTestServer(t)
+		settings := &config.APISettings{
+			RoutingRules: []*config.RoutingRule{{Name: "exact", Equals: []string{"exact-key"}, Channel: "C333333333"}},
+		}
+		require.NoError(t, settings.InitAndValidate(&types.NoopLogger{}))
+		server.apiSettings.Store(settings)
+
+		w := get(t, server, "?routeKey=other")
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.JSONEq(t, `{"routeKey":"other","alertType":"","matched":false}`, w.Body.String())
+	})
+
+	invalid := []struct {
+		name      string
+		query     string
+		wantError string
+	}{
+		{name: "missing route key", query: "", wantError: "The routeKey query parameter is required"},
+		{name: "blank route key", query: "?routeKey=%20%20", wantError: "The routeKey query parameter is required"},
+		{name: "route key too long", query: "?routeKey=" + strings.Repeat("a", types.MaxRouteKeyLength+1), wantError: "The routeKey query parameter cannot be longer than 1000 characters"},
+		{name: "alert type too long", query: "?routeKey=a&alertType=" + strings.Repeat("a", types.MaxRouteKeyLength+1), wantError: "The alertType query parameter cannot be longer than 1000 characters"},
+	}
+
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := get(t, newServer(t), tt.query)
+			require.Equal(t, http.StatusBadRequest, w.Code)
+			assert.JSONEq(t, `{"error":"`+tt.wantError+`"}`, w.Body.String())
+		})
+	}
+
+	t.Run("accepts route key of maximum length", func(t *testing.T) {
+		t.Parallel()
+
+		w := get(t, newServer(t), "?routeKey="+strings.Repeat("a", types.MaxRouteKeyLength))
+		assert.Equal(t, http.StatusOK, w.Code)
+	})
+}
+
 func TestServer_RegisterRoutes(t *testing.T) {
 	t.Parallel()
 
@@ -441,6 +595,7 @@ func TestServer_RegisterRoutes(t *testing.T) {
 		"POST /alerts-test",
 		"POST /alerts-test/:slackChannelId",
 		"GET /mappings",
+		"GET /mappings/match",
 		"GET /channels",
 		"GET /ping",
 		"GET /openapi.yaml",

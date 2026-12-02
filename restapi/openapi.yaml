@@ -502,9 +502,10 @@ paths:
       operationId: getMappings
       summary: List routing rules
       description: |
-        Returns the routing rules in the legacy Slack Manager mappings format, extended with `alertType`.
-        Legacy clients ignore `alertType`, so they may match typed rules that the API would not apply to
-        their (untyped) alerts.
+        Returns the routing rules, in a format compatible with the earlier Slack Manager API, extended with
+        `alertType` and `owner`. Clients that ignore `alertType` may match typed rules that the API would not
+        apply to their (untyped) alerts. To find the rule for a route key, use `GET /mappings/match`, which
+        applies the same matching as alert routing.
       security:
         - bearerAuth: [config:read]
         - basicAuth: [config:read]
@@ -516,6 +517,65 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Mappings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Timeout'
+
+  /mappings/match:
+    get:
+      tags: [Information]
+      operationId: matchRouteKey
+      summary: Find the routing rule for a route key
+      description: |
+        Returns the routing rule that alerts with the route key (and alert type) are routed by, using the same
+        matching and precedence as alert routing: exact match, prefix match, regex match, then match-all.
+        Other applications can use it to determine the owner of a route key.
+
+        No matching rule is not an error: the response is `200` with `matched` set to `false`.
+      parameters:
+        - name: routeKey
+          in: query
+          required: true
+          description: The route key to match (case-insensitive, surrounding whitespace is ignored).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 1000
+          example: payments-api
+        - name: alertType
+          in: query
+          required: false
+          description: |
+            The alert type to match (case-insensitive). Rules restricted to this type take precedence. If
+            omitted, only rules without an alert type (and catch-all rules) can match.
+          schema:
+            type: string
+            maxLength: 1000
+          example: security
+      security:
+        - bearerAuth: [config:read]
+        - basicAuth: [config:read]
+        - {}
+      responses:
+        '200':
+          description: The match result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteMatch'
+        '400':
+          description: The `routeKey` query parameter is missing or blank, or a query parameter is too long.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: The routeKey query parameter is required
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1310,14 +1370,17 @@ components:
     MappingRule:
       type: object
       description: A routing rule. A rule matches a route key if any of its conditions match.
-      required: [teamName, description, alertType, equals, hasPrefix, matchesRegex, channel, matchAll]
+      required: [teamName, description, owner, alertType, equals, hasPrefix, matchesRegex, channel, matchAll]
       properties:
         teamName:
           type: string
-          description: The rule name.
+          description: The rule name (not the owner; kept for compatibility with existing clients).
         description:
           type: string
           description: The rule description, or the rule name if it has none.
+        owner:
+          type: string
+          description: The owner of the rule (free text, typically a team). Empty if the rule has no owner.
         alertType:
           type: string
           description: The alert type the rule applies to. Empty means all types.
@@ -1339,6 +1402,62 @@ components:
         matchAll:
           type: boolean
           description: The rule matches all route keys (the fallback rule).
+
+    RouteMatch:
+      type: object
+      description: |
+        The routing rule that matches a route key. `matchType` and `rule` are only present when `matched` is
+        `true`.
+      required: [routeKey, alertType, matched]
+      properties:
+        routeKey:
+          type: string
+          description: The route key, normalized (trimmed and lowercased).
+          example: payments-api
+        alertType:
+          type: string
+          description: The alert type, normalized (trimmed and lowercased). Empty if none was given.
+        matched:
+          type: boolean
+          description: Whether a routing rule matches.
+        matchType:
+          type: string
+          enum: [equals, prefix, regex, matchAll]
+          description: |
+            The kind of match that selected the rule. `matchAll` means a catch-all rule matched, so the route
+            key is typically not explicitly owned by anyone.
+        rule:
+          $ref: '#/components/schemas/RouteMatchRule'
+
+    RouteMatchRule:
+      type: object
+      description: The matching routing rule. Optional fields are omitted when empty.
+      required: [name, channel]
+      properties:
+        name:
+          type: string
+          description: The unique rule name.
+          example: payments-prod
+        description:
+          type: string
+          description: The rule description.
+        owner:
+          type: string
+          description: |
+            The owner of the rule (free text, typically a team). Omitted if the rule has no owner, which means
+            that the owner is unknown. It never defaults to the rule name.
+          example: team-payments
+        alertType:
+          type: string
+          description: The alert type the rule is restricted to. Omitted if the rule applies to all alert types.
+        channel:
+          type: string
+          description: The Slack channel ID that matching alerts are routed to.
+          example: C0123456789
+        channelName:
+          type: string
+          description: The Slack channel name. Omitted if unknown, e.g. when the Slack Manager is not in the channel.
+          example: payments-alerts
 
     ChannelSummary:
       type: object

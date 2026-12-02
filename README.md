@@ -49,7 +49,7 @@ Removing a reaction reverses the action: unreacting `:white_check_mark:` reopens
 
 Alert producers do not need to know Slack channel IDs — identifiers that are opaque, environment-specific, and painful to manage in configuration files. Instead, an alert can specify a **route key**: a human-readable, semantic identifier such as `"payments"`, `"infra/database"`, or `"europe-west-1"`. Slack Manager maps route keys to channels using a routing table configured on the server side, so channel assignments can be changed at any time without touching the alerting systems.
 
-Routing rules support four match strategies, evaluated in priority order: exact match, prefix match, regex match, and a catch-all fallback. Rules can also be scoped to specific alert types, so the same route key can direct a `"security"` alert to a different channel than a `"metrics"` alert. The routing table is hot-reloaded every ten seconds without a restart.
+Routing rules support four match strategies, evaluated in priority order: exact match, prefix match, regex match, and a catch-all fallback. Rules can also be scoped to specific alert types, so the same route key can direct a `"security"` alert to a different channel than a `"metrics"` alert. The routing table is hot-reloaded every ten seconds without a restart. Each rule can have an optional `owner` (free text, typically a team), so other applications can look up who owns a route key with `GET /mappings/match`.
 
 ### Automatic Issue Resolution
 
@@ -199,11 +199,12 @@ Slack Events ──────────────────────�
 ### API Server (`restapi`)
 
 - REST server on port 8080 accepting alerts
-- Endpoints: `POST /alerts`, `POST /prometheus-alert`, `POST /alerts-test`, `GET /mappings`, `GET /channels`, `GET /ping`, `GET /openapi.yaml`
+- Endpoints: `POST /alerts`, `POST /prometheus-alert`, `POST /alerts-test`, `GET /mappings`, `GET /mappings/match`, `GET /channels`, `GET /ping`, `GET /openapi.yaml`
   - `GET /` redirects (HTTP 302) to `APIConfig.RootRedirectURL` (`rootRedirectUrl`), e.g. a web UI on the same host, so that the API's base URL can be opened in a browser. Opt-in: without it, `/` answers HTTP 404
   - Unknown paths get HTTP 404, and methods a path does not support get HTTP 405 with an `Allow` header, both with a JSON error body
   - `POST /alert` and `POST /slackalert[s]` are deprecated aliases for `POST /alerts`, kept for legacy clients
-  - `GET /mappings` returns the routing rules in the legacy format, extended with `alertType`: `{"rules":[{"teamName", "description", "alertType", "equals", "hasPrefix", "matchesRegex", "channel", "matchAll"}]}`. An empty description falls back to the rule name. Legacy clients ignore `alertType`, so they may match typed rules that the API would not apply to their (untyped) alerts
+  - `GET /mappings` returns the routing rules, in a format compatible with the earlier Slack Manager API, extended with `alertType` and `owner`: `{"rules":[{"teamName", "description", "owner", "alertType", "equals", "hasPrefix", "matchesRegex", "channel", "matchAll"}]}`. `teamName` is the rule name, and an empty description falls back to the rule name. Clients that ignore `alertType` may match typed rules that the API would not apply to their (untyped) alerts
+  - `GET /mappings/match?routeKey=<key>[&alertType=<type>]` returns the rule that alerts with the route key (and alert type) are routed by, with the same matching as alert routing: `{"routeKey", "alertType", "matched", "matchType", "rule":{"name", "description", "owner", "alertType", "channel", "channelName"}}`. Other applications can use it to determine the owner of a route key. `matchType` is `equals`, `prefix`, `regex` or `matchAll` (a catch-all rule, so typically no explicit owner). No match is HTTP 200 with `matched: false`. `owner` is omitted when the rule has none (it never defaults to the rule name), and `channelName` when the Slack Manager is not in the channel. A missing or blank `routeKey` gets HTTP 400. Requires the `config:read` scope. Match results are cached (at most `config.MaxRouteMatchCacheSize` route key and alert type combinations, oldest evicted first)
 - Channel names in `slackChannelId` and in escalation `moveToChannel` are mapped to channel IDs (for channels the Slack Manager is a member of)
 - Per-channel rate limiting (see [Alert Rate Limiting](#alert-rate-limiting))
 - Optional authentication and authorization with API keys or a custom authenticator (see [Authentication](#authentication))
