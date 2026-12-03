@@ -521,3 +521,33 @@ func TestConnect_RequiresIssueSaver(t *testing.T) {
 
 	require.EqualError(t, err, "issue saver must be set before connecting")
 }
+
+func TestGetMessageOptionsBlocks_DisablesUnfurl(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		method postUpdateMethod
+	}{
+		{name: "new post", method: postUpdateMethodNew},
+		{name: "update", method: postUpdateMethodUpdate},
+		{name: "update deleted", method: postUpdateMethodUpdateDeleted},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newUpdateTestClient(t, &fakeSlackAPI{})
+			issue := newUpdateTestIssue("a", "ts-a")
+			issue.LastAlert.Link = "https://example.com/some/page"
+
+			options, _ := c.getMessageOptionsBlocks(issue, models.ActionAlert, tt.method)
+
+			_, values, err := slackapi.UnsafeApplyMsgOptions("", updateTestChannel, "", options...)
+			require.NoError(t, err)
+			assert.Equal(t, "false", values.Get("unfurl_links"))
+			assert.Equal(t, "false", values.Get("unfurl_media"))
+		})
+	}
+}

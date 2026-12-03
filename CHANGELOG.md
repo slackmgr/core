@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Issue posts no longer show link or media previews (unfurls). `unfurl_links` and `unfurl_media` are always sent as `false` when posting and updating issue posts
+
 ## [0.36.0] - 2026-12-02
 
 ### Added

@@ -825,6 +825,11 @@ func (c *Client) getMessageOptionsBlocks(issue *models.Issue, action models.Slac
 
 	options = append(options, slack.MsgOptionPostMessageParameters(params), slack.MsgOptionMetadata(postMetadata(issue, method)))
 
+	// Link and media previews (unfurls) are always disabled for issue posts. They clutter the channel, and the Slack API
+	// default would otherwise unfurl links in the post (such as the alert link). Set after the post message parameters,
+	// so that they are never overridden.
+	options = append(options, slack.MsgOptionDisableLinkUnfurl(), slack.MsgOptionDisableMediaUnfurl())
+
 	if method == postUpdateMethodUpdate || method == postUpdateMethodUpdateDeleted {
 		options = append(options, slack.MsgOptionUpdate(issue.SlackPostID))
 	} else {
