@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-03
+
 ### Fixed
 - Issue posts no longer show link or media previews (unfurls). `unfurl_links` and `unfurl_media` are always sent as `false` when posting and updating issue posts
 
@@ -747,7 +749,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.36.1...HEAD
+[0.36.1]: https://github.com/slackmgr/core/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/slackmgr/core/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/slackmgr/core/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/slackmgr/core/compare/v0.33.1...v0.34.0
