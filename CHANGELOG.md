@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Routing of alerts to single Slack users, as direct messages: `Server.WithRecipientResolver` sets a pluggable `types.RecipientResolver`, which resolves the new alert field `recipientKey` to a Slack user ID or email, and authorizes the caller. `slackChannelId` still wins; `recipientKey` wins over `routeKey`, which is the fallback when the key resolves to no one. Emails are looked up with `users.lookupByEmail`, and direct messages are opened with `conversations.open` (both cached)
+- New rejection reasons `recipient_not_found`, `recipient_unavailable`, `recipient_resolver_failed` (HTTP 500) and `forbidden_recipient` (HTTP 403) in `alerts_rejected_total`
+- `APIConfig.RecipientResolverTimeoutMs` (default 5000, 100–10,000): timeout of each recipient resolver call
+- Metrics `recipient_resolutions_total{result}` and `recipient_resolution_duration_seconds`, with new dashboard panels "Recipient Resolutions by Result" and "Recipient Resolution Latency" in the Alert intake row
+- The Prometheus webhook reads `recipientKey` from the `recipientKey` or `recipient_key` annotation or label
+- In a direct message, the recipient is a channel admin: they can resolve, mute and terminate issues, and use webhooks for channel admins
+- `manifest.json`: the bot scopes `im:history`, `im:read` and `im:write`, the App Home Messages tab, and the `reaction_added` and `reaction_removed` bot events (reactions in direct messages are not delivered as user events)
+
+### Changed
+- Issues in direct messages cannot be moved, and issues cannot be moved to direct messages: the move shortcut refuses, alerts routed to a direct message with an escalation `moveToChannel` are rejected with HTTP 400, and the manager ignores such escalation moves
+- Per-channel metrics of direct messages use the `channel` label `direct_message` (the sum over all direct messages for `channel_open_issues`), also for `http_alerts_rate_limited_total` in the API. Dashboard descriptions of per-channel panels mention the label, and the Slack client cache panels have colors for `users.lookupByEmail` and `conversations.open`
+- `restapi.SlackClient` has the new methods `LookupUserIDByEmail` and `OpenDirectMessage`
+- The API reports a direct message with a deactivated user as archived
+- Requires `github.com/slackmgr/types` with `Alert.RecipientKey` and `RecipientResolver` (unreleased)
+
 ## [0.36.1] - 2026-12-03
 
 ### Fixed

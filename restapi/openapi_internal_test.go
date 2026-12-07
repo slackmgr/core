@@ -374,6 +374,16 @@ func TestOpenAPISpec_AlertRequests(t *testing.T) {
 			valid: false,
 		},
 		{
+			name:  "recipient key",
+			body:  map[string]any{"header": "Header", "recipientKey": "someone@example.com"},
+			valid: true,
+		},
+		{
+			name:  "recipient key too long",
+			body:  clientAlert(func(a *types.Alert) { a.RecipientKey = strings.Repeat("x", types.MaxRecipientKeyLength+1) }),
+			valid: false,
+		},
+		{
 			name:  "correlation ID too long",
 			body:  clientAlert(func(a *types.Alert) { a.CorrelationID = strings.Repeat("x", types.MaxCorrelationIDLength+1) }),
 			valid: false,

@@ -610,6 +610,37 @@ func (c *Client) IsAlertChannel(ctx context.Context, channelID string) (bool, st
 	return true, "", nil
 }
 
+// DirectMessageUser returns the ID of the user that the bot has the given direct message with, or an empty string if
+// the channel is not a direct message (or does not exist). Direct messages are used for alerts routed to a single
+// user (see the recipient routing of the REST API). The channel info is cached by the Slack API client.
+func (c *Client) DirectMessageUser(ctx context.Context, channelID string) (string, error) {
+	if channelID == "" {
+		return "", nil
+	}
+
+	info, err := c.api.GetChannelInfo(ctx, channelID)
+	if err != nil {
+		if err.Error() == internal.SlackErrChannelNotFound {
+			return "", nil
+		}
+
+		return "", fmt.Errorf("failed to read Slack channel info for %s: %w", channelID, err)
+	}
+
+	if !info.IsIM {
+		return "", nil
+	}
+
+	return info.User, nil
+}
+
+// IsDirectMessage reports whether the given channel is a direct message between the bot and a user. See
+// [Client.DirectMessageUser].
+func (c *Client) IsDirectMessage(ctx context.Context, channelID string) (bool, error) {
+	user, err := c.DirectMessageUser(ctx, channelID)
+	return user != "", err
+}
+
 func (c *Client) GetUserInfo(ctx context.Context, userID string) (*slack.User, error) {
 	user, err := c.api.GetUserInfo(ctx, userID)
 	if err != nil {

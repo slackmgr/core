@@ -84,6 +84,7 @@ func (s *Server) mapPrometheusAlert(webhook *PrometheusWebhook) []*types.Alert {
 		severityString := strings.ToLower(find(promAlert.Annotations, promAlert.Labels, "severity", "level"))
 		channel := find(promAlert.Annotations, promAlert.Labels, "slackchannelid", "channel", "slackchannel", "channelid", "slack_channel_id", "slack_channel", "channel_id")
 		routeKey := find(promAlert.Annotations, promAlert.Labels, "routekey", "route", "route_key")
+		recipientKey := find(promAlert.Annotations, promAlert.Labels, "recipientkey", "recipient_key")
 		issueFollowUpEnabled := valueOrDefault(strings.ToLower(find(promAlert.Annotations, promAlert.Labels, "issuefollowupenabled")), "true")
 		username := find(promAlert.Annotations, promAlert.Labels, "username")
 		client := find(promAlert.Annotations, promAlert.Labels, "slackmgrclient", "slackmgr_client")
@@ -175,6 +176,7 @@ func (s *Server) mapPrometheusAlert(webhook *PrometheusWebhook) []*types.Alert {
 			AutoResolveAsInconclusive: autoResolveAsInconclusive == True,
 			SlackChannelID:            channel,
 			RouteKey:                  routeKey,
+			RecipientKey:              recipientKey,
 			Severity:                  severity,
 			Username:                  username,
 			Client:                    client,

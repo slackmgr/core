@@ -205,6 +205,16 @@ func (c *interactiveController) handleMoveIssueRequest(ctx context.Context, inte
 		return
 	}
 
+	if dmUser, err := c.apiClient.DirectMessageUser(ctx, interaction.Channel.ID); err != nil {
+		logger.Errorf("Failed to check if channel %s is a direct message: %s", interaction.Channel.ID, err)
+		return
+	} else if dmUser != "" {
+		if err := c.apiClient.SendResponse(ctx, interaction.Channel.ID, interaction.ResponseURL, "ephemeral", "Sorry, but issues in direct messages cannot be moved."); err != nil {
+			logger.Errorf("Failed to send interactive response: %s", err)
+		}
+		return
+	}
+
 	issue := c.issueFinder.FindIssueBySlackPost(ctx, interaction.Channel.ID, interaction.Message.Timestamp, true)
 
 	if issue == nil {
@@ -284,6 +294,16 @@ func (c *interactiveController) moveIssueViewSubmission(ctx context.Context, evt
 	if !isAlertChannel {
 		errMsg := "The channel must be managed by " + c.managerSettings.GetSettings().AppFriendlyName
 		c.clt.AckWithFieldErrorMsg(ctx, evt, "select_channel", errMsg)
+		return
+	}
+
+	// Issues cannot be moved to direct messages
+	if dmUser, err := c.apiClient.DirectMessageUser(ctx, targetChannelID); err != nil {
+		c.clt.Ack(ctx, evt.Request)
+		logger.Errorf("Failed to check if channel %s is a direct message: %s", targetChannelID, err)
+		return
+	} else if dmUser != "" {
+		c.clt.AckWithFieldErrorMsg(ctx, evt, "select_channel", "Issues cannot be moved to direct messages")
 		return
 	}
 
@@ -623,7 +643,7 @@ func (c *interactiveController) verifyWebhookAccess(ctx context.Context, interac
 	}
 
 	if webhook.AccessLevel == types.WebhookAccessLevelChannelAdmins {
-		userIsChannelAdmin := c.managerSettings.GetSettings().UserIsChannelAdmin(ctx, interaction.Channel.ID, interaction.User.ID, c.apiClient.UserIsInGroup)
+		userIsChannelAdmin := userIsChannelAdmin(ctx, c.managerSettings, c.apiClient, interaction.Channel.ID, interaction.User.ID, logger)
 
 		if !userIsChannelAdmin {
 			if err := c.apiClient.SendResponse(ctx, interaction.Channel.ID, interaction.ResponseURL, "ephemeral", "Sorry, but this webhook is available only to channel admins and above."); err != nil {

@@ -18,6 +18,10 @@ type SlackClient interface {
 	// Returns the channel name and any lookup error alongside the boolean result.
 	IsAlertChannel(ctx context.Context, channelID string) (bool, string, error)
 
+	// IsDirectMessage reports whether channelID is a direct message between the bot and a user, used for alerts
+	// routed to a single user. Issues in direct messages cannot be moved.
+	IsDirectMessage(ctx context.Context, channelID string) (bool, error)
+
 	// Update rebuilds and posts the consolidated issue summary message for all open
 	// issues in the given channel.
 	Update(ctx context.Context, channelID string, allChannelIssues []*models.Issue) error

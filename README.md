@@ -51,6 +51,40 @@ Alert producers do not need to know Slack channel IDs — identifiers that are o
 
 Routing rules support four match strategies, evaluated in priority order: exact match, prefix match, regex match, and a catch-all fallback. Rules can also be scoped to specific alert types, so the same route key can direct a `"security"` alert to a different channel than a `"metrics"` alert. The routing table is hot-reloaded every ten seconds without a restart. Each rule can have an optional `owner` (free text, typically a team), so other applications can look up who owns a route key with `GET /mappings/match`.
 
+### Alert Routing to Single Users
+
+An alert can also be sent to a single Slack user, as a direct message from the app, with a **recipient key** (`recipientKey`). The key is opaque to Slack Manager: a pluggable recipient resolver in the host application (`Server.WithRecipientResolver`, implementing `types.RecipientResolver`) decides which user a key means, and whether the caller may send to that user. A typical resolver maps a service, owner or email in the key to a person, e.g. by looking it up in a service catalog.
+
+```go
+server := restapi.New(alertQueue, logger, apiCfg).
+    WithRecipientResolver(types.RecipientResolverFunc(func(ctx context.Context, alert *types.Alert, principal *types.Principal) (*types.Recipient, error) {
+        email, ok := owners.Lookup(alert.RecipientKey) // your own lookup
+        if !ok {
+            return nil, nil // no recipient: fall back to the route key
+        }
+        return &types.Recipient{Email: email}, nil
+    }))
+```
+
+Routing order:
+
+1. `slackChannelId` (body or path) always wins, and the resolver is not called
+2. `recipientKey`: the resolver returns a user ID or an email. Emails are looked up with `users.lookupByEmail` (cached for an hour), and the direct message is opened with `conversations.open` (cached for 24 hours)
+3. `routeKey`: used when the recipient key resolves to no one. Without a route key, the alert is rejected with HTTP 400 (`recipient_not_found`), and the fallback routing rule is not used
+4. The fallback routing rule, for alerts with neither a recipient key nor a route key
+
+The resolver gets the authenticated principal (nil if there is none, and for alerts from raw alert queues), and authorizes the request: an error wrapping `types.ErrForbidden` rejects the request with HTTP 403 (`forbidden_recipient`), also when authentication is disabled. The channel access rules do not apply to direct messages. Any other error, an invalid recipient, or a timeout (`APIConfig.RecipientResolverTimeoutMs`, default 5000) rejects the request with HTTP 500 (`recipient_resolver_failed`), so that the client retries; it never falls back to the route key. Alerts from raw alert queues are retried too. A user without a Slack account for the email gets HTTP 400 (`recipient_not_found`), and a user that a direct message cannot be opened with (deactivated, not visible, or a bot) HTTP 400 (`recipient_unavailable`). Without a resolver, every recipient key resolves to no one.
+
+Issues in direct messages work like issues in channels, with these differences:
+
+- **Stable recipients:** the resolver must return the same recipient for the same alert for as long as its issue is open. An issue stays in the direct message it was created in: if the answer changes, later alerts create a new issue in the new recipient's direct message, and the old issue is left behind (until it is resolved or archived). For targets that rotate, such as on-call schedules, route to a shared channel instead, and use mentions
+- **Admin rights:** the recipient is an admin of their own direct message, so they can resolve, mute and terminate issues there, and use webhooks for channel admins
+- **No moves:** issues cannot be moved out of or into a direct message. Alerts routed to a direct message with an escalation `moveToChannel` are rejected with HTTP 400, and the manager ignores such moves
+- **Metrics:** all direct messages share the `channel` label value `direct_message`
+- **Recipients that leave:** the direct message with a deactivated user is reported as archived, and alerts to it are rejected with HTTP 400
+
+The calls of the resolver are counted in `recipient_resolutions_total{result}` (`found`, `not_found`, `forbidden`, `error`, `timeout`), and timed in `recipient_resolution_duration_seconds`. The Prometheus webhook reads the recipient key from the `recipientKey` or `recipient_key` annotation or label.
+
 ### Automatic Issue Resolution
 
 In most monitoring setups, someone has to manually close alerts once a problem is fixed. Slack Manager eliminates that toil: issues with follow-up enabled resolve themselves automatically after a configurable quiet period during which no new alerts arrive for that correlation ID. This keeps channels clean without requiring human intervention for issues that heal on their own.
@@ -186,7 +220,7 @@ The `slack_pending_posts_total{result}` metric counts posts with an unknown outc
 
 ### Admin Controls
 
-Actions that change an issue's state — resolving, muting, terminating — require admin rights, preventing accidental or unauthorised changes in busy shared channels. Admins can be defined globally (effective across every channel Slack Manager manages) or scoped to a specific channel, and membership can be specified by individual Slack user ID or by Slack user group. Non-admins can still react with `:eyes:` to signal they are investigating, keeping everyone able to participate without granting broad permissions.
+Actions that change an issue's state — resolving, muting, terminating — require admin rights, preventing accidental or unauthorised changes in busy shared channels. Admins can be defined globally (effective across every channel Slack Manager manages) or scoped to a specific channel, and membership can be specified by individual Slack user ID or by Slack user group. In a direct message (see [Alert Routing to Single Users](#alert-routing-to-single-users)), the recipient is an admin. Non-admins can still react with `:eyes:` to signal they are investigating, keeping everyone able to participate without granting broad permissions.
 
 ## Architecture
 
@@ -208,6 +242,7 @@ Slack Events ──────────────────────�
 - Channel names in `slackChannelId` and in escalation `moveToChannel` are mapped to channel IDs (for channels the Slack Manager is a member of)
 - Per-channel rate limiting (see [Alert Rate Limiting](#alert-rate-limiting))
 - Optional authentication and authorization with API keys or a custom authenticator (see [Authentication](#authentication))
+- Optional routing of alerts to single users, as direct messages, with a pluggable recipient resolver (see [Alert Routing to Single Users](#alert-routing-to-single-users))
 - Validates and enqueues alerts for the manager to process
 
 #### API specification
@@ -264,6 +299,8 @@ accessRules:
     principals: [alertmanager-prod, alertmanager-staging]   # exact IDs, a trailing * for a prefix, or *
     channels: [C0123456789, C0234567890]                    # channel IDs (not names), or *
 ```
+
+Alerts routed to a single user (`recipientKey`) are authorized by the recipient resolver instead, see [Alert Routing to Single Users](#alert-routing-to-single-users).
 
 If rules match the principal, the channel must be listed in one of them. Otherwise, `defaultChannelAccess` decides (default `allow`, so restrictions are opt-in per principal). The check applies to the channel of each alert after routing (whether it came from the body, the path or a route key) and to every escalation `moveToChannel`, since an escalation could otherwise move an issue into a forbidden channel. The channels are first checked for a valid format (and the escalation count for its limit), with HTTP 400 on failure, so authorizers only see well-formed channel IDs. If any alert is forbidden, the whole request is rejected with HTTP 403 before the remaining validation and rate limiting, and the alerts are counted as `alerts_rejected_total{reason="forbidden_channel"}`. A custom `Authorizer` that also implements `types.ChannelAuthorizer` replaces the rules (a failure gets HTTP 500, reason `authorization_failed`). Unauthenticated requests (authentication disabled, or anonymous in permissive mode) are not restricted. Rules are checked when an alert is received: an issue moved out of an allowed channel (by a Slack user or an escalation) keeps receiving the alerts with its correlation ID in its new channel, so a principal can update issues that started in its channels after they were moved. Any principal allowed in a channel can also update or resolve the other issues there, by correlation ID.
 
@@ -418,6 +455,8 @@ Per-channel metrics (`alerts_processed_total`, `channel_open_issues`, `issues_cr
 - A later rename of the channel does not change the label, to keep series stable
 - Insights `channel_stats` events carry the last known channel name (or the channel ID if it was never resolved)
 
+Direct messages (alerts routed to a single user) have no name: they all share the label `direct_message`, so that recipients do not create a series each. `channel_open_issues{channel="direct_message"}` is the sum of the open issues in all direct messages. The REST API uses the same label for direct messages in `http_alerts_rate_limited_total`.
+
 ## Installation
 
 ```bash
@@ -520,7 +559,9 @@ For Redis-backed queues and channel locking (used in the Quick Start above), no 
 
 A `manifest.json` is included in this repository. Use it to create or configure your Slack app at [api.slack.com/apps](https://api.slack.com/apps).
 
-The app requires the following bot token scopes: `app_mentions:read`, `channels:history`, `channels:join`, `channels:manage`, `channels:read`, `chat:write`, `chat:write.customize`, `commands`, `emoji:read`, `groups:history`, `groups:read`, `groups:write`, `incoming-webhook`, `reactions:read`, `reactions:write`, `users:read`, `users:read.email`, `usergroups:read`.
+The app requires the following bot token scopes: `app_mentions:read`, `channels:history`, `channels:join`, `channels:manage`, `channels:read`, `chat:write`, `chat:write.customize`, `commands`, `emoji:read`, `groups:history`, `groups:read`, `groups:write`, `im:history`, `im:read`, `im:write`, `incoming-webhook`, `reactions:read`, `reactions:write`, `users:read`, `users:read.email`, `usergroups:read`.
+
+The `im:*` scopes, the App Home **Messages** tab, and the `reaction_added` and `reaction_removed` bot events are used for alerts routed to single users (direct messages). Reaction events are also subscribed as user events, as before.
 
 Socket Mode must be enabled. Two tokens are required:
 

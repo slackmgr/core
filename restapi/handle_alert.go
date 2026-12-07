@@ -96,13 +96,14 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 
 	s.applyClientBinding(c, alerts)
 
-	if err := s.setSlackChannelID(c, alerts...); err != nil {
-		reject(rejectReasonOf(err, rejectReasonNoRoute), err, http.StatusBadRequest, nil)
+	recipientRouted, err := s.setSlackChannelID(c.Request.Context(), c, alerts...)
+	if err != nil {
+		reject(rejectReasonOf(err, rejectReasonNoRoute), err, routingErrorStatus(err), nil)
 		return
 	}
 
 	// Check the channels of all alerts before validating them, so that a forbidden request learns nothing more.
-	if alert, err := s.authorizeAlertChannels(c, alerts); err != nil {
+	if alert, err := s.authorizeAlertChannels(c, alerts, recipientRouted); err != nil {
 		reject(rejectReasonOf(err, rejectReasonForbiddenChannel), err, channelAuthorizationStatus(err), alert)
 		return
 	}
@@ -157,7 +158,7 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 
 	// Look up and validate all channels, and encrypt the webhook payloads, before taking any rate limit tokens.
 	counts := make(map[string]int, len(alertsByChannel))
-	channelNames := make(map[string]string, len(alertsByChannel))
+	channelLabels := make(map[string]string, len(alertsByChannel))
 
 	for channel, channelAlerts := range alertsByChannel {
 		channelInfo, err := s.channelInfoProvider.GetChannelInfo(c.Request.Context(), channel)
@@ -189,7 +190,7 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 		}
 
 		counts[channel] = len(channelAlerts)
-		channelNames[channel] = channelInfo.Name
+		channelLabels[channel] = channelInfo.metricsLabel(channel)
 	}
 
 	// Take the tokens of all channels at once: the request is accepted or rate limited as a whole.
@@ -212,12 +213,7 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 				continue
 			}
 
-			channelLabel := channelNames[channel]
-			if channelLabel == "" {
-				channelLabel = channel
-			}
-
-			s.metrics.CounterInc(httpAlertsRateLimitedMetric, channelLabel)
+			s.metrics.CounterInc(httpAlertsRateLimitedMetric, channelLabels[channel])
 		}
 
 		reject(rejectReasonRateLimited, err, http.StatusTooManyRequests, alertsByChannel[limited][0])
@@ -268,9 +264,14 @@ func (s *Server) processQueuedAlert(ctx context.Context, alert *types.Alert) err
 	started := time.Now()
 
 	// Attempt to set the Slack channel ID (if not already set).
-	// Any errors here are non-retryable, as they indicate invalid input.
-	if err := s.setSlackChannelID(nil, alert); err != nil {
-		return newNonRetryableProcessingError("failed to determine Slack channel ID: %w", err).withReason(rejectReasonNoRoute)
+	// Errors here are non-retryable, as they indicate invalid input, except for failed recipient lookups.
+	if _, err := s.setSlackChannelID(ctx, nil, alert); err != nil {
+		// Recipient resolver and Slack lookup failures may be transient, and are retried.
+		if routingErrorStatus(err) >= http.StatusInternalServerError {
+			return newRetryableProcessingError("failed to determine Slack channel ID: %w", err)
+		}
+
+		return newNonRetryableProcessingError("failed to determine Slack channel ID: %w", err).withReason(rejectReasonOf(err, rejectReasonNoRoute))
 	}
 
 	alert.Clean()
@@ -351,12 +352,13 @@ func (s *Server) handleAlertsTest(c *gin.Context) {
 
 	s.applyClientBinding(c, alerts)
 
-	if err := s.setSlackChannelID(c, alerts...); err != nil {
-		s.writeErrorResponse(c, err, http.StatusBadRequest, nil)
+	recipientRouted, err := s.setSlackChannelID(c.Request.Context(), c, alerts...)
+	if err != nil {
+		s.writeErrorResponse(c, err, routingErrorStatus(err), nil)
 		return
 	}
 
-	if alert, err := s.authorizeAlertChannels(c, alerts); err != nil {
+	if alert, err := s.authorizeAlertChannels(c, alerts, recipientRouted); err != nil {
 		s.writeErrorResponse(c, err, channelAuthorizationStatus(err), alert)
 		return
 	}
@@ -400,16 +402,22 @@ func (s *Server) validateChannelInfo(channel string, channelInfo *ChannelInfo) e
 // setSlackChannelID sets the SlackChannelID field on each alert. It also maps any
 // channel names in escalation MoveToChannel fields to channel IDs.
 //
-// The channel ID and route key are trimmed before use. The channel ID is determined in the following order:
+// The channel ID, recipient key and route key are trimmed before use. The channel ID is determined in the following
+// order:
 //  1. If the alert has a SlackChannelID in the body, use that.
 //  2. If the URL contains a channel ID parameter, use that.
-//  3. If the alert has a non-empty route key, use the mapping rules to find the channel ID.
-//  4. If no route key is present, use the fallback mapping if it exists.
+//  3. If the alert has a recipient key, and the recipient resolver resolves it to a user, use the direct message
+//     with that user (see routeToRecipient).
+//  4. If the alert has a non-empty route key, use the mapping rules to find the channel ID.
+//  5. If the alert has neither a recipient key nor a route key, use the fallback mapping if it exists.
 //
-// If no channel ID can be determined for at least one of the alerts, an error is returned.
-func (s *Server) setSlackChannelID(c *gin.Context, alerts ...*types.Alert) error {
+// It returns the alerts that were routed to a recipient. If no channel ID can be determined for at least one of the
+// alerts, an error is returned (see routingErrorStatus for its status code).
+func (s *Server) setSlackChannelID(ctx context.Context, c *gin.Context, alerts ...*types.Alert) (map[*types.Alert]struct{}, error) {
+	recipientRouted := make(map[*types.Alert]struct{})
+
 	if len(alerts) == 0 {
-		return nil
+		return recipientRouted, nil
 	}
 
 	// Load the settings once, so that all alerts in the request are routed using the same settings,
@@ -418,19 +426,23 @@ func (s *Server) setSlackChannelID(c *gin.Context, alerts ...*types.Alert) error
 
 	channelIDFromURLParam := ""
 
+	var principal *types.Principal
+
 	// Try to get the channel ID from the URL (if any).
 	if c != nil {
 		channelIDFromURLParam = strings.TrimSpace(c.Param("slackChannelId"))
+		principal = principalFromContext(c)
 	}
 
-	for _, alert := range alerts {
+	for i, alert := range alerts {
 		alert.SlackChannelID = strings.TrimSpace(alert.SlackChannelID)
+		alert.RecipientKey = strings.TrimSpace(alert.RecipientKey)
 		alert.RouteKey = strings.TrimSpace(alert.RouteKey)
 
 		s.mapEscalationChannelNames(alert)
 
 		// If the channel ID in the body is empty, use the channel ID from the URL (which may also be empty).
-		// If both are empty, the route key will be used to find a mapping below.
+		// If both are empty, the recipient key or route key will be used below.
 		if alert.SlackChannelID == "" {
 			alert.SlackChannelID = channelIDFromURLParam
 		}
@@ -445,6 +457,22 @@ func (s *Server) setSlackChannelID(c *gin.Context, alerts ...*types.Alert) error
 			continue
 		}
 
+		routed, err := s.routeToRecipient(ctx, principal, i, alert)
+		if err != nil {
+			return nil, err
+		}
+
+		if routed {
+			recipientRouted[alert] = struct{}{}
+			continue
+		}
+
+		// The recipient key resolved to no one, and there is no route key to fall back to -> return an error.
+		// The fallback mapping is not used: it is meant for alerts without any routing information.
+		if alert.RecipientKey != "" && alert.RouteKey == "" {
+			return nil, newAlertRejection(rejectReasonRecipientNotFound, "alerts[%d]: the recipient key does not match any recipient, and the alert has no route key", i)
+		}
+
 		// Find an alert mapping rule matching the route key and alert type (if any).
 		// If the route key is empty, the fallback mapping will be used, if it exists.
 		if channel, ok := apiSettings.Match(alert.RouteKey, alert.Type, s.logger); ok {
@@ -454,14 +482,14 @@ func (s *Server) setSlackChannelID(c *gin.Context, alerts ...*types.Alert) error
 
 		// The route key is empty and no fallback mapping exists -> return an error.
 		if alert.RouteKey == "" {
-			return errors.New("alert has no route key, and no fallback mapping exists")
+			return nil, errors.New("alert has no route key, and no fallback mapping exists")
 		}
 
 		// No mapping found for the route key and alert type -> return an error.
-		return fmt.Errorf("no mapping exists for route key %s and alert type %s", alert.RouteKey, alert.Type)
+		return nil, fmt.Errorf("no mapping exists for route key %s and alert type %s", alert.RouteKey, alert.Type)
 	}
 
-	return nil
+	return recipientRouted, nil
 }
 
 // mapEscalationChannelNames maps channel names in escalation MoveToChannel fields to channel IDs.

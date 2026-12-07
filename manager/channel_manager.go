@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/slackmgr/core/config"
@@ -109,6 +110,11 @@ type channelManager struct {
 
 	// channelNameNextRefresh is when slackChannelName should be looked up again.
 	channelNameNextRefresh time.Time
+
+	// isDirectMessage is true if the channel is a direct message between the bot and a user (alerts routed to a
+	// single user). It is valid when directMessageKnown is true. See directMessage.
+	isDirectMessage    bool
+	directMessageKnown bool
 
 	slackClient     SlackClient
 	db              types.DB
@@ -607,15 +613,34 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 // cleanAlertEscalations ensures that escalations that will move the issue to another channel, actually point to valid alert channels.
 // If not, the move directive is removed.
 // Errors returned from this method indicate a Slack API error, typically of a transient nature.
+//
+// Issues in direct messages cannot be moved, and issues cannot be moved to direct messages: such move directives
+// are removed too.
 func (c *channelManager) cleanAlertEscalations(ctx context.Context, alert *models.Alert, logger types.Logger) error {
+	if !slices.ContainsFunc(alert.Escalation, func(e *types.Escalation) bool { return e.MoveToChannel != "" }) {
+		return nil
+	}
+
+	isDM, err := c.directMessage(ctx)
+	if err != nil {
+		return err
+	}
+
 	for _, escalation := range alert.Escalation {
 		if escalation.MoveToChannel == "" {
 			continue
 		}
 
-		validChannel, reason, err := c.slackClient.IsAlertChannel(ctx, escalation.MoveToChannel)
+		if isDM {
+			logger.WithField("target_slack_channel_id", escalation.MoveToChannel).Info("Ignoring alert escalation move of issue in direct message")
+			escalation.MoveToChannel = ""
+
+			continue
+		}
+
+		validChannel, reason, err := c.moveTargetIsValid(ctx, escalation.MoveToChannel)
 		if err != nil {
-			return fmt.Errorf("failed to check if channel %s is a valid alert channel: %w", escalation.MoveToChannel, err)
+			return err
 		}
 
 		if !validChannel {
@@ -963,9 +988,9 @@ func (c *channelManager) registerIssueAsArchived(ctx context.Context, issue *mod
 
 // moveEscalatedIssue moves the specified issue to the channel indicated by the escalation result.
 func (c *channelManager) moveEscalatedIssue(ctx context.Context, escalationResult *models.EscalationResult) error {
-	validChannel, reason, err := c.slackClient.IsAlertChannel(ctx, escalationResult.MoveToChannel)
+	validChannel, reason, err := c.moveTargetIsValid(ctx, escalationResult.MoveToChannel)
 	if err != nil {
-		return fmt.Errorf("failed to check if channel %s is a valid alert channel: %w", escalationResult.MoveToChannel, err)
+		return err
 	}
 
 	logger := c.logger.WithFields(escalationResult.Issue.LogFields())
@@ -975,6 +1000,30 @@ func (c *channelManager) moveEscalatedIssue(ctx context.Context, escalationResul
 	}
 
 	return c.moveIssue(ctx, escalationResult.Issue, escalationResult.MoveToChannel, models.MoveIssueReasonEscalation, "N/A", logger)
+}
+
+// moveTargetIsValid reports whether issues can be moved to the given channel: an alert channel that is not a direct
+// message. If not, the reason is returned.
+func (c *channelManager) moveTargetIsValid(ctx context.Context, channelID string) (bool, string, error) {
+	validChannel, reason, err := c.slackClient.IsAlertChannel(ctx, channelID)
+	if err != nil {
+		return false, "", fmt.Errorf("failed to check if channel %s is a valid alert channel: %w", channelID, err)
+	}
+
+	if !validChannel {
+		return false, reason, nil
+	}
+
+	isDM, err := c.slackClient.IsDirectMessage(ctx, channelID)
+	if err != nil {
+		return false, "", fmt.Errorf("failed to check if channel %s is a direct message: %w", channelID, err)
+	}
+
+	if isDM {
+		return false, "issues cannot be moved to direct messages", nil
+	}
+
+	return true, "", nil
 }
 
 // addAlertToExistingIssue adds a new alert to an existing issue, updates the corresponding Slack post, and finally updates the issue in the database.
@@ -1440,12 +1489,17 @@ func (c *channelManager) obtainLock(ctx context.Context, channelID string, ttl, 
 func (c *channelManager) currentSlackChannelName(ctx context.Context) string {
 	now := time.Now()
 
-	if now.Before(c.channelNameNextRefresh) {
+	if c.isDirectMessage || now.Before(c.channelNameNextRefresh) {
 		return c.slackChannelName
 	}
 
 	lookupCtx, cancel := context.WithTimeout(ctx, channelNameLookupTimeout)
 	defer cancel()
+
+	// Direct messages have no name (see directMessage).
+	if isDM, err := c.directMessage(lookupCtx); err == nil && isDM {
+		return ""
+	}
 
 	interval := channelNameRefreshInterval(c.cfg)
 

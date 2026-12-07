@@ -146,7 +146,7 @@ func (c *SlackAPIClient) Connect(ctx context.Context) (*slack.AuthTestResponse, 
 
 	c.metrics.RegisterCounter(slackClientCacheRequestsTotalMetric, "Total calls to cacheable Slack client wrapper methods, by action and result", "slack_action", "result")
 
-	for _, action := range []string{"conversations.info", "users.conversations", "users.info", "usergroups.users.list", "conversations.members"} {
+	for _, action := range []string{"conversations.info", "users.conversations", "users.info", "usergroups.users.list", "conversations.members", "users.lookupByEmail", "conversations.open"} {
 		for _, result := range []string{"hit", "miss", "stale"} {
 			c.metrics.CounterAdd(slackClientCacheRequestsTotalMetric, 0, action, result)
 		}

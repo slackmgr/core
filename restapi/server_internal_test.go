@@ -108,6 +108,16 @@ func (m *mockSlackClient) ListBotChannels(ctx context.Context) ([]*internal.Chan
 	return channels, args.Error(1)
 }
 
+func (m *mockSlackClient) LookupUserIDByEmail(ctx context.Context, email string) (string, error) {
+	args := m.Called(ctx, email)
+	return args.String(0), args.Error(1)
+}
+
+func (m *mockSlackClient) OpenDirectMessage(ctx context.Context, userID string) (string, error) {
+	args := m.Called(ctx, userID)
+	return args.String(0), args.Error(1)
+}
+
 func (m *mockChannelInfoProvider) GetChannelInfo(ctx context.Context, channel string) (*ChannelInfo, error) {
 	args := m.Called(ctx, channel)
 	if args.Get(0) == nil {
@@ -1277,7 +1287,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 		t.Parallel()
 
 		server, _, _ := newTestServer(t)
-		err := server.setSlackChannelID(nil)
+		_, err := server.setSlackChannelID(t.Context(), nil)
 		require.NoError(t, err)
 	})
 
@@ -1288,7 +1298,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 		channelInfo.On("MapChannelNameToIDIfNeeded", "C123").Return("C123")
 
 		alert := &types.Alert{SlackChannelID: "C123"}
-		err := server.setSlackChannelID(nil, alert)
+		_, err := server.setSlackChannelID(t.Context(), nil, alert)
 
 		require.NoError(t, err)
 		assert.Equal(t, "C123", alert.SlackChannelID)
@@ -1301,7 +1311,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 		channelInfo.On("MapChannelNameToIDIfNeeded", "general").Return("C999888777")
 
 		alert := &types.Alert{SlackChannelID: "general"}
-		err := server.setSlackChannelID(nil, alert)
+		_, err := server.setSlackChannelID(t.Context(), nil, alert)
 
 		require.NoError(t, err)
 		assert.Equal(t, "C999888777", alert.SlackChannelID)
@@ -1314,7 +1324,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 		channelInfo.On("MapChannelNameToIDIfNeeded", "general").Return("C999888777")
 
 		alert := &types.Alert{SlackChannelID: "  general  "}
-		err := server.setSlackChannelID(nil, alert)
+		_, err := server.setSlackChannelID(t.Context(), nil, alert)
 
 		require.NoError(t, err)
 		assert.Equal(t, "C999888777", alert.SlackChannelID)
@@ -1332,7 +1342,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 		require.NoError(t, server.apiSettings.Load().InitAndValidate(&mockLogger{}))
 
 		alert := &types.Alert{RouteKey: "  Production \n"}
-		err := server.setSlackChannelID(nil, alert)
+		_, err := server.setSlackChannelID(t.Context(), nil, alert)
 
 		require.NoError(t, err)
 		assert.Equal(t, "C111222333", alert.SlackChannelID)
@@ -1356,7 +1366,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 				{DelaySeconds: 120, MoveToChannel: "unknown-channel"},
 			},
 		}
-		err := server.setSlackChannelID(nil, alert)
+		_, err := server.setSlackChannelID(t.Context(), nil, alert)
 
 		require.NoError(t, err)
 		assert.Empty(t, alert.Escalation[1].MoveToChannel)
@@ -1384,7 +1394,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 		require.NoError(t, server.apiSettings.Load().InitAndValidate(&mockLogger{}))
 
 		alert := &types.Alert{RouteKey: "production"}
-		err := server.setSlackChannelID(nil, alert)
+		_, err := server.setSlackChannelID(t.Context(), nil, alert)
 
 		require.NoError(t, err)
 		assert.Equal(t, "C111222333", alert.SlackChannelID)
@@ -1409,7 +1419,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 		require.NoError(t, server.apiSettings.Load().InitAndValidate(&mockLogger{}))
 
 		alert := &types.Alert{RouteKey: "unknown-key"}
-		err := server.setSlackChannelID(nil, alert)
+		_, err := server.setSlackChannelID(t.Context(), nil, alert)
 
 		require.NoError(t, err)
 		assert.Equal(t, "C444555666", alert.SlackChannelID)
@@ -1426,7 +1436,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 		require.NoError(t, server.apiSettings.Load().InitAndValidate(&mockLogger{}))
 
 		alert := &types.Alert{RouteKey: "unmapped-key", Type: "test"}
-		err := server.setSlackChannelID(nil, alert)
+		_, err := server.setSlackChannelID(t.Context(), nil, alert)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no mapping exists for route key")
@@ -1443,7 +1453,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 		require.NoError(t, server.apiSettings.Load().InitAndValidate(&mockLogger{}))
 
 		alert := &types.Alert{} // No SlackChannelID, no RouteKey
-		err := server.setSlackChannelID(nil, alert)
+		_, err := server.setSlackChannelID(t.Context(), nil, alert)
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no route key")
@@ -1460,7 +1470,7 @@ func TestServer_SetSlackChannelID(t *testing.T) {
 			{SlackChannelID: "C123"},
 			{SlackChannelID: "C456"},
 		}
-		err := server.setSlackChannelID(nil, alerts...)
+		_, err := server.setSlackChannelID(t.Context(), nil, alerts...)
 
 		require.NoError(t, err)
 		assert.Equal(t, "C123", alerts[0].SlackChannelID)
@@ -2288,6 +2298,57 @@ func TestChannelInfoSyncer_GetChannelInfo(t *testing.T) {
 		assert.True(t, info.ChannelIsReadOnly)
 		assert.False(t, info.ChannelIsArchived)
 	})
+
+	t.Run("detects direct message", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name         string
+			userDeleted  bool
+			wantArchived bool
+		}{
+			{name: "active user"},
+			{name: "deactivated user", userDeleted: true, wantArchived: true},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				slackClient := &mockSlackClient{}
+				slackClient.On("ListBotChannels", mock.Anything).Return([]*internal.ChannelSummary{}, nil)
+				slackClient.On("GetChannelInfo", mock.Anything, "D123").Return(&slack.Channel{
+					GroupConversation: slack.GroupConversation{
+						Conversation: slack.Conversation{IsIM: true, IsUserDeleted: tt.userDeleted, User: "U1"},
+					},
+				}, nil)
+				slackClient.On("GetUserIDsInChannel", mock.Anything, "D123").Return(map[string]struct{}{"U1": {}, "UBOT": {}}, nil)
+				slackClient.On("BotIsInChannel", mock.Anything, "D123").Return(true, nil)
+
+				syncer := newTestChannelInfoSyncer(slackClient)
+				_ = syncer.Init(context.Background())
+
+				info, err := syncer.GetChannelInfo(context.Background(), "D123")
+
+				require.NoError(t, err)
+				assert.True(t, info.IsDirectMessage)
+				assert.Equal(t, tt.wantArchived, info.ChannelIsArchived)
+				assert.Equal(t, 2, info.UserCount)
+				assert.Equal(t, directMessageMetricsLabel, info.metricsLabel("D123"))
+			})
+		}
+	})
+}
+
+func TestChannelInfo_MetricsLabel(t *testing.T) {
+	t.Parallel()
+
+	var nilInfo *ChannelInfo
+
+	assert.Equal(t, "C123", nilInfo.metricsLabel("C123"))
+	assert.Equal(t, "C123", (&ChannelInfo{}).metricsLabel("C123"))
+	assert.Equal(t, "alerts", (&ChannelInfo{Name: "alerts"}).metricsLabel("C123"))
+	assert.Equal(t, directMessageMetricsLabel, (&ChannelInfo{IsDirectMessage: true}).metricsLabel("D123"))
 }
 
 func TestChannelInfoSyncer_ManagedChannels(t *testing.T) {
@@ -2617,7 +2678,7 @@ func TestServer_UpdateSettings(t *testing.T) {
 			wg.Go(func() {
 				for range 50 {
 					alert := &types.Alert{RouteKey: "anything"}
-					if err := server.setSlackChannelID(nil, alert); err != nil {
+					if _, err := server.setSlackChannelID(t.Context(), nil, alert); err != nil {
 						t.Error(err)
 						return
 					}

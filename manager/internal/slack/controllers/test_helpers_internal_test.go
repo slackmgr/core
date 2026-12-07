@@ -66,6 +66,20 @@ func (m *mockSocketModeClient) Events() chan socketmode.Event {
 // mockSlackAPIClient implements SlackAPIClient for testing.
 type mockSlackAPIClient struct {
 	mock.Mock
+
+	// directMessageUsers maps direct message channel IDs to their users. Other channels are not direct messages.
+	directMessageUsers map[string]string
+
+	// directMessageErr, if set, is returned by DirectMessageUser.
+	directMessageErr error
+}
+
+func (m *mockSlackAPIClient) DirectMessageUser(_ context.Context, channelID string) (string, error) {
+	if m.directMessageErr != nil {
+		return "", m.directMessageErr
+	}
+
+	return m.directMessageUsers[channelID], nil
 }
 
 func (m *mockSlackAPIClient) PostEphemeral(ctx context.Context, channelID, userID string, options ...slack.MsgOption) (string, error) {

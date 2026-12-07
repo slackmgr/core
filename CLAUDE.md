@@ -133,6 +133,7 @@ The system runs as two main services that communicate via message queues:
 - Endpoints: `POST /alerts`, `POST /prometheus-alert`, `POST /alerts-test`, `GET /mappings`, `GET /mappings/match`, `GET /channels`, `GET /ping`, `GET /openapi.yaml` (plus deprecated aliases of `POST /alerts`), and `GET /` when `APIConfig.RootRedirectURL` is set
 - Applies rate limiting per Slack channel
 - Optional authentication (`WithAPIKeyAuth`, `WithAuthenticator`, `WithAuthorizer`; contract types in `github.com/slackmgr/types`): every route except `/ping`, `/openapi.yaml` and `/` requires a scope, set in `registerRoutes`. New routes must get a scope there and matching `security` in `openapi.yaml` (checked by `TestOpenAPISpec_Security`). Client binding (`applyClientBinding`, before routing) and channel access (`authorizeAlertChannels`, right after routing) run in `processAlerts` and `handleAlertsTest`
+- Optional recipient routing (`WithRecipientResolver`, `restapi/recipient_routing.go`): `setSlackChannelID` resolves `recipientKey` to a direct message (after `slackChannelId`, before `routeKey`), and returns the recipient-routed alerts, which `authorizeAlertChannels` skips (the resolver authorizes them). Issues in direct messages cannot be moved; the manager detects direct messages with `IsDirectMessage`/`DirectMessageUser` and labels their per-channel metrics `direct_message`
 - Enqueues alerts for processing
 
 ### Manager (`manager/`)

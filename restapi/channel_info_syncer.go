@@ -58,6 +58,29 @@ type ChannelInfo struct {
 	ChannelIsReadOnly  bool
 	ManagerIsInChannel bool
 	UserCount          int
+
+	// IsDirectMessage is true for a direct message between the bot and a user (see recipient routing). It has no
+	// name. A direct message with a deactivated user is reported as archived.
+	IsDirectMessage bool
+}
+
+// directMessageMetricsLabel is the channel label of per-channel metrics for direct messages. Direct messages have no
+// name, and using their IDs would create one series per recipient.
+const directMessageMetricsLabel = "direct_message"
+
+// metricsLabel returns the channel label of per-channel metrics: the channel name, [directMessageMetricsLabel] for
+// direct messages, or the given channel ID if the name is unknown.
+func (i *ChannelInfo) metricsLabel(channelID string) string {
+	switch {
+	case i == nil:
+		return channelID
+	case i.IsDirectMessage:
+		return directMessageMetricsLabel
+	case i.Name != "":
+		return i.Name
+	default:
+		return channelID
+	}
 }
 
 // newChannelInfoSyncer creates a channel info syncer that refreshes the info of recently seen channels every
@@ -237,10 +260,11 @@ func (c *channelInfoSyncer) refreshChannelInfo(ctx context.Context, channel stri
 		info = &ChannelInfo{
 			Name:               slackChannel.Name,
 			ChannelExists:      true,
-			ChannelIsArchived:  slackChannel.IsArchived,
+			ChannelIsArchived:  slackChannel.IsArchived || (slackChannel.IsIM && slackChannel.IsUserDeleted),
 			ChannelIsReadOnly:  slackChannel.IsReadOnly,
 			ManagerIsInChannel: managerIsInChannel,
 			UserCount:          len(users),
+			IsDirectMessage:    slackChannel.IsIM,
 		}
 	} else {
 		info = &ChannelInfo{ChannelExists: false}

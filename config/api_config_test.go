@@ -562,3 +562,53 @@ func TestAPIConfig_ChannelInfoRefreshInterval(t *testing.T) {
 		})
 	}
 }
+
+func TestAPIConfig_RecipientResolverTimeout(t *testing.T) {
+	t.Parallel()
+
+	t.Run("default", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := config.NewDefaultAPIConfig()
+		assert.Equal(t, config.DefaultRecipientResolverTimeoutMs, cfg.RecipientResolverTimeoutMs)
+		assert.Equal(t, 5*time.Second, cfg.RecipientResolverTimeout())
+		assert.Equal(t, 5*time.Second, (&config.APIConfig{}).RecipientResolverTimeout(), "unset means default")
+	})
+
+	t.Run("custom", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := &config.APIConfig{RecipientResolverTimeoutMs: 250}
+		assert.Equal(t, 250*time.Millisecond, cfg.RecipientResolverTimeout())
+	})
+
+	tests := []struct {
+		name          string
+		timeoutMs     int
+		wantErrSubstr string
+	}{
+		{name: "zero means default", timeoutMs: 0},
+		{name: "at lower bound", timeoutMs: config.MinRecipientResolverTimeoutMs},
+		{name: "at upper bound", timeoutMs: config.MaxRecipientResolverTimeoutMs},
+		{name: "below minimum", timeoutMs: config.MinRecipientResolverTimeoutMs - 1, wantErrSubstr: "recipient resolver timeout must be between"},
+		{name: "above maximum", timeoutMs: config.MaxRecipientResolverTimeoutMs + 1, wantErrSubstr: "recipient resolver timeout must be between"},
+		{name: "negative", timeoutMs: -1, wantErrSubstr: "recipient resolver timeout must be between"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := validAPIConfig()
+			cfg.RecipientResolverTimeoutMs = tc.timeoutMs
+
+			err := cfg.Validate()
+
+			if tc.wantErrSubstr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErrSubstr)
+			}
+		})
+	}
+}

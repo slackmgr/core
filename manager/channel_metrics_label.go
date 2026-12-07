@@ -2,8 +2,16 @@ package manager
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
+
+// directMessageMetricsLabel is the metrics label of all direct messages (alerts routed to a single user). Direct
+// messages have no name, and their IDs would create one series per recipient.
+const directMessageMetricsLabel = "direct_message"
+
+// directMessageNameRefreshInterval is effectively never: direct messages have no name to look up.
+const directMessageNameRefreshInterval = 100 * 365 * 24 * time.Hour
 
 // channelLabelMaxWait is how long per-channel metrics are held in memory while the Slack channel name is unknown.
 // After that, the channel ID is used as metrics label, until the name is resolved.
@@ -47,8 +55,14 @@ func (c *channelManager) initChannelName(ctx context.Context) {
 	}
 
 	lookupCtx, cancel := context.WithTimeout(ctx, channelNameLookupTimeout)
+	defer cancel()
+
+	// Direct messages have no name. The lookup is repeated on first use if it fails.
+	if isDM, err := c.directMessage(lookupCtx); err == nil && isDM {
+		return
+	}
+
 	name := c.slackClient.GetChannelName(lookupCtx, c.channelID)
-	cancel()
 
 	if name == "" {
 		return
@@ -109,6 +123,12 @@ func (c *channelManager) useLabel(label string, state channelLabelState) {
 	c.pendingCounters = nil
 	c.pendingObservations = nil
 
+	// All direct messages share one label, so each channel manager adds its own open issues to the gauge.
+	if c.isDirectMessage {
+		c.metrics.GaugeAdd(channelOpenIssuesMetric, c.openIssues, label)
+		return
+	}
+
 	c.metrics.GaugeSet(channelOpenIssuesMetric, c.openIssues, label)
 }
 
@@ -148,9 +168,57 @@ func (c *channelManager) observe(name string, value float64) {
 // setOpenIssues sets the per-channel open issues gauge. While the label is pending, the value is kept and emitted
 // when the label is known.
 func (c *channelManager) setOpenIssues(value float64) {
+	prev := c.openIssues
 	c.openIssues = value
 
-	if c.labelReady() {
-		c.metrics.GaugeSet(channelOpenIssuesMetric, value, c.channelName)
+	if !c.labelReady() {
+		return
 	}
+
+	// All direct messages share one label, so each channel manager adds the change of its own open issues.
+	if c.isDirectMessage {
+		c.metrics.GaugeAdd(channelOpenIssuesMetric, value-prev, c.channelName)
+		return
+	}
+
+	c.metrics.GaugeSet(channelOpenIssuesMetric, value, c.channelName)
+}
+
+// directMessage reports whether the channel is a direct message between the bot and a user (alerts routed to a
+// single user). The result never changes, so it is looked up once; a failed lookup is repeated on the next call.
+// When the channel is a direct message, the metrics label becomes [directMessageMetricsLabel], and the channel
+// name is never looked up (direct messages have no name).
+// Must only be called from the channel manager goroutine.
+func (c *channelManager) directMessage(ctx context.Context) (bool, error) {
+	if c.directMessageKnown {
+		return c.isDirectMessage, nil
+	}
+
+	isDM, err := c.slackClient.IsDirectMessage(ctx, c.channelID)
+	if err != nil {
+		return false, fmt.Errorf("failed to check if channel %s is a direct message: %w", c.channelID, err)
+	}
+
+	c.directMessageKnown = true
+
+	if !isDM {
+		return false, nil
+	}
+
+	c.slackChannelName = ""
+	c.channelNameNextRefresh = time.Now().Add(directMessageNameRefreshInterval)
+
+	switch c.labelState {
+	case channelLabelPending:
+		c.isDirectMessage = true
+		c.useLabel(directMessageMetricsLabel, channelLabelName)
+	case channelLabelID, channelLabelName:
+		// Reset the gauge under the old label before the channel manager starts adding to the shared one.
+		c.metrics.GaugeSet(channelOpenIssuesMetric, 0, c.channelName)
+		c.isDirectMessage = true
+		c.useLabel(directMessageMetricsLabel, channelLabelName)
+		c.logger.Info("Channel metrics label switched to the direct message label")
+	}
+
+	return true, nil
 }

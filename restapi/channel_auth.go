@@ -37,14 +37,15 @@ func (s *Server) effectiveChannelAuthorizer(settings *config.APISettings) types.
 // authorizeAlertChannels checks that the authenticated principal of the request may send each alert to its
 // channel, and to every channel that its escalations may move the issue to (moveToChannel). It must be called
 // after the channels have been resolved by setSlackChannelID. Requests without a principal (authentication
-// disabled, or anonymous in permissive mode) are not restricted.
+// disabled, or anonymous in permissive mode) are not restricted. The channel of alerts routed to a recipient
+// (recipientRouted) is not checked: the recipient resolver has already authorized the principal.
 //
 // The channels are validated first (see validateAlertChannels), so that the authorizer only gets well-formed
 // channel IDs, and error messages never echo raw input.
 //
 // It returns the first alert that is not allowed, and an *alertRejectionError with the reason
 // rejectReasonValidation, rejectReasonForbiddenChannel, or rejectReasonAuthorizationFailed if the authorizer failed.
-func (s *Server) authorizeAlertChannels(c *gin.Context, alerts []*types.Alert) (*types.Alert, error) {
+func (s *Server) authorizeAlertChannels(c *gin.Context, alerts []*types.Alert, recipientRouted map[*types.Alert]struct{}) (*types.Alert, error) {
 	principal := principalFromContext(c)
 	if principal == nil {
 		return nil, nil
@@ -71,6 +72,10 @@ func (s *Server) authorizeAlertChannels(c *gin.Context, alerts []*types.Alert) (
 	}
 
 	for _, alert := range alerts {
+		if _, ok := recipientRouted[alert]; ok {
+			continue
+		}
+
 		if err := authorize(alert.SlackChannelID); err != nil {
 			return alert, channelAuthorizationError(err, "principal %s is not allowed to send alerts to channel %s", principal.ID, strings.ToUpper(alert.SlackChannelID))
 		}

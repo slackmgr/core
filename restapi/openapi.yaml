@@ -42,11 +42,21 @@ info:
 
     1. The `slackChannelId` field in the alert body
     2. The `slackChannelId` path parameter (for the endpoints that have one)
-    3. A routing rule matching the alert `routeKey` (and `type`)
-    4. The fallback routing rule, if the alert has no route key
+    3. A direct message to the Slack user that the alert `recipientKey` resolves to
+    4. A routing rule matching the alert `routeKey` (and `type`)
+    5. The fallback routing rule, if the alert has neither a recipient key nor a route key
 
     Channel names are accepted in place of channel IDs, and are mapped to IDs by the API (for channels that
     the Slack Manager integration is a member of).
+
+    Recipient keys are resolved by a recipient resolver of the deployment, which decides which Slack user a
+    key means, and whether the caller may send to that user. If the key resolves to no one, the alert is
+    routed by its `routeKey`, and rejected with HTTP 400 if it has none. If the caller may not send to the
+    user, the request is rejected with HTTP 403, and if the resolver fails, with HTTP 500. Deployments
+    without a recipient resolver treat every recipient key as resolving to no one. An issue in a direct
+    message stays there: it cannot be moved, so alerts routed to a direct message must not have an
+    escalation with `moveToChannel` (HTTP 400). The channel restrictions of the deployment (see
+    Authentication) do not apply to direct messages: the recipient resolver authorizes them.
 
     ## Rate limiting
 
@@ -376,6 +386,7 @@ paths:
         | `severity` | `severity`, `level` (default and `critical`: `error`; `resolved` if the alert status is resolved) |
         | `slackChannelId` | `slackChannelId`, `channel`, `slackChannel`, `channelId`, `slack_channel_id`, `slack_channel`, `channel_id` |
         | `routeKey` | `routeKey`, `route`, `route_key` |
+        | `recipientKey` | `recipientKey`, `recipient_key` |
         | `autoResolveSeconds` | `autoResolveSeconds` (default and below 30: 3600) |
         | `autoResolveAsInconclusive` | `autoResolveAsInconclusive` (default: `true`) |
         | `issueFollowUpEnabled` | `issueFollowUpEnabled` (default: `true`) |
@@ -838,7 +849,8 @@ components:
       description: |
         Authentication is enabled, and the credentials are valid, but lack the scope required by the
         endpoint, or the caller may not send alerts to the channel of an alert (or an escalation
-        `moveToChannel`). No alert was queued.
+        `moveToChannel`). Also returned, with or without authentication, when the recipient resolver does
+        not allow the caller to send to the recipient of an alert (`recipientKey`). No alert was queued.
       content:
         application/json:
           schema:
@@ -852,6 +864,10 @@ components:
               summary: Forbidden channel
               value:
                 error: Principal alertmanager-prod is not allowed to send alerts to channel C0123456789
+            recipient:
+              summary: Forbidden recipient
+              value:
+                error: Not allowed to send alerts to the recipient
     Accepted:
       description: |
         All alerts were queued, except any alerts dropped by `ignoreIfTextContains`. The `RateLimit-*`
@@ -902,8 +918,9 @@ components:
             error: rate limit exceeded for 5 alerts in channel C0123456789
     InternalError:
       description: |
-        An internal error, e.g. a failed Slack channel lookup or queue error, or a failure of a custom
-        authenticator or authorizer. Alerts queued before a queue error are not rolled back.
+        An internal error, e.g. a failed Slack channel lookup or queue error, or a failure (or timeout) of a
+        custom authenticator, authorizer or recipient resolver. Alerts queued before a queue error are not
+        rolled back.
       content:
         application/json:
           schema:
@@ -1041,12 +1058,23 @@ components:
           type: string
           pattern: '^([0-9a-zA-Z_-]{1,80})?$'
           description: |
-            The ID or name of the Slack channel. Takes precedence over the path parameter and `routeKey`.
-            The Slack Manager integration must be a member of the channel.
+            The ID or name of the Slack channel. Takes precedence over the path parameter, `recipientKey`
+            and `routeKey`. The Slack Manager integration must be a member of the channel.
+        recipientKey:
+          type: string
+          maxLength: 1000
+          description: |
+            Routes the alert to a single Slack user, as a direct message. The key is case-sensitive and opaque
+            to the API: the recipient resolver of the deployment decides which user it means. Ignored when
+            `slackChannelId` (or the path parameter) is set. Takes precedence over `routeKey`, which is used
+            only if the key resolves to no one. The resolver must resolve the same alert to the same user for
+            as long as its issue is open: an issue stays in the direct message it was created in.
         routeKey:
           type: string
           maxLength: 1000
-          description: The case-insensitive route key, matched against the routing rules.
+          description: |
+            The case-insensitive route key, matched against the routing rules. When `recipientKey` is also
+            set, it is used only if the recipient key resolves to no one.
         username:
           type: string
           description: The username to post as. Truncated at 100 characters.

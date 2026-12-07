@@ -68,6 +68,19 @@ const (
 	DefaultChannelInfoRefreshIntervalSeconds = 300
 )
 
+// Validation constants for the recipient resolver timeout.
+const (
+	// MinRecipientResolverTimeoutMs is the minimum recipient resolver timeout, in milliseconds.
+	MinRecipientResolverTimeoutMs = 100
+
+	// MaxRecipientResolverTimeoutMs is the maximum recipient resolver timeout, in milliseconds. It is well below
+	// the 30 second request handler timeout, which also covers the Slack lookups after the resolver call.
+	MaxRecipientResolverTimeoutMs = 10_000
+
+	// DefaultRecipientResolverTimeoutMs is the default recipient resolver timeout, in milliseconds.
+	DefaultRecipientResolverTimeoutMs = 5_000
+)
+
 // Validation constants for RateLimitConfig fields.
 // These limits ensure the rate limiter operates within reasonable bounds.
 const (
@@ -170,6 +183,13 @@ type APIConfig struct {
 	//
 	// Default: 300 (5 minutes). Valid range: 10–3600 seconds. Zero means the default.
 	ChannelInfoRefreshIntervalSeconds int `json:"channelInfoRefreshIntervalSeconds" mapstructure:"channelInfoRefreshIntervalSeconds" yaml:"channelInfoRefreshIntervalSeconds"`
+
+	// RecipientResolverTimeoutMs is the timeout of each call to the recipient resolver (see
+	// Server.WithRecipientResolver), in milliseconds. A call that times out rejects the alert with HTTP 500, so
+	// that the client retries.
+	//
+	// Default: 5000 (5 seconds). Valid range: 100–10,000 ms. Zero means the default.
+	RecipientResolverTimeoutMs int `json:"recipientResolverTimeoutMs" mapstructure:"recipientResolverTimeoutMs" yaml:"recipientResolverTimeoutMs"`
 
 	// Insights controls recording of alert intake insights events (queued, filtered and rejected alerts).
 	// They are only recorded when the host sets an insights sink with Server.WithInsightsSink.
@@ -275,7 +295,18 @@ func NewDefaultAPIConfig() *APIConfig {
 		ShutdownTimeoutMs:                 DefaultShutdownTimeoutMs,
 		SlackClient:                       NewDefaultSlackClientConfig(),
 		ChannelInfoRefreshIntervalSeconds: DefaultChannelInfoRefreshIntervalSeconds,
+		RecipientResolverTimeoutMs:        DefaultRecipientResolverTimeoutMs,
 	}
+}
+
+// RecipientResolverTimeout returns the effective recipient resolver timeout, i.e.
+// [APIConfig.RecipientResolverTimeoutMs], or [DefaultRecipientResolverTimeoutMs] if it is not set.
+func (c *APIConfig) RecipientResolverTimeout() time.Duration {
+	if c.RecipientResolverTimeoutMs <= 0 {
+		return DefaultRecipientResolverTimeoutMs * time.Millisecond
+	}
+
+	return time.Duration(c.RecipientResolverTimeoutMs) * time.Millisecond
 }
 
 // ChannelInfoRefreshInterval returns the effective channel info refresh interval, i.e.
@@ -302,6 +333,7 @@ func (c *APIConfig) ChannelInfoRefreshInterval() time.Duration {
 //   - SlackClient: must not be nil, and must pass its own validation
 //   - ChannelInfoRefreshIntervalSeconds: zero (default) or between 10 and 3600 seconds, and not longer than the
 //     effective SlackClient channel info cache TTL
+//   - RecipientResolverTimeoutMs: zero (default) or between 100 and 10,000 ms
 //   - Insights: if non-nil, defaults are applied to unset fields and it must pass its own validation
 //   - Auth: if non-nil, it must pass its own validation
 //   - RootRedirectURL: if non-empty, a path starting with a single '/' (other than "/" itself), or an
@@ -349,6 +381,10 @@ func (c *APIConfig) Validate() error {
 
 	if err := c.validateChannelInfoRefreshInterval(); err != nil {
 		return err
+	}
+
+	if c.RecipientResolverTimeoutMs != 0 && (c.RecipientResolverTimeoutMs < MinRecipientResolverTimeoutMs || c.RecipientResolverTimeoutMs > MaxRecipientResolverTimeoutMs) {
+		return fmt.Errorf("recipient resolver timeout must be between %d ms and %d ms", MinRecipientResolverTimeoutMs, MaxRecipientResolverTimeoutMs)
 	}
 
 	if c.Insights != nil {

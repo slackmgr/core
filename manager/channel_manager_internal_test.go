@@ -24,6 +24,12 @@ import (
 type stubSlackClient struct {
 	isAlertChannelFn func(ctx context.Context, channelID string) (bool, string, error)
 
+	// directMessages are the channels that are direct messages. directMessageErr, if set, is returned by
+	// IsDirectMessage. directMessageLookups counts the IsDirectMessage calls.
+	directMessages       map[string]bool
+	directMessageErr     error
+	directMessageLookups atomic.Int32
+
 	// webhookOutcomes receives all webhook outcomes, if non-nil.
 	webhookOutcomes chan *models.WebhookOutcome
 
@@ -47,6 +53,16 @@ func (s *stubSlackClient) IsAlertChannel(ctx context.Context, channelID string) 
 	}
 
 	return true, "", nil
+}
+
+func (s *stubSlackClient) IsDirectMessage(_ context.Context, channelID string) (bool, error) {
+	s.directMessageLookups.Add(1)
+
+	if s.directMessageErr != nil {
+		return false, s.directMessageErr
+	}
+
+	return s.directMessages[channelID], nil
 }
 
 func (s *stubSlackClient) Update(_ context.Context, _ string, _ []*models.Issue) error { return nil }

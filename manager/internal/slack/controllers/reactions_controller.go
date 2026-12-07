@@ -207,7 +207,7 @@ func (c *reactionsController) getUserInfo(ctx context.Context, channel, userID s
 	logger.Info("User reaction to message in managed channel")
 
 	if requireChannelAdmin {
-		userIsChannelAdmin := c.managerSettings.GetSettings().UserIsChannelAdmin(ctx, channel, userInfo.ID, c.apiClient.UserIsInGroup)
+		userIsChannelAdmin := userIsChannelAdmin(ctx, c.managerSettings, c.apiClient, channel, userInfo.ID, logger)
 
 		if !userIsChannelAdmin {
 			logger.Info("User is not admin in channel")

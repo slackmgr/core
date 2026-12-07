@@ -60,12 +60,15 @@ type FifoQueueProducer interface {
 }
 
 // SlackClient is the Slack API subset required by the [Server] for channel
-// validation (membership checks, user counts) and for listing managed channels.
+// validation (membership checks, user counts), for listing managed channels, and for
+// routing alerts to single users (see [Server.WithRecipientResolver]).
 type SlackClient interface {
 	GetChannelInfo(ctx context.Context, channelID string) (*slack.Channel, error)
 	GetUserIDsInChannel(ctx context.Context, channelID string) (map[string]struct{}, error)
 	BotIsInChannel(ctx context.Context, channelID string) (bool, error)
 	ListBotChannels(ctx context.Context) ([]*internal.ChannelSummary, error)
+	LookupUserIDByEmail(ctx context.Context, email string) (string, error)
+	OpenDirectMessage(ctx context.Context, userID string) (string, error)
 }
 
 // Server is the Slack Manager REST API server. It accepts alerts from external
@@ -92,6 +95,7 @@ type Server struct {
 	apiKeyAuth          bool
 	authenticator       types.Authenticator
 	authorizer          types.Authorizer
+	recipientResolver   types.RecipientResolver
 }
 
 // New creates a [Server] with the three required dependencies.
@@ -103,6 +107,7 @@ type Server struct {
 //   - [Server.WithSettings] — sets the initial API settings (defaults to zero-value)
 //   - [Server.WithAPIKeyAuth], [Server.WithAuthenticator], [Server.WithAuthorizer] — enable authentication and
 //     authorization (defaults to none: all endpoints are open)
+//   - [Server.WithRecipientResolver] — enables routing of alerts to single Slack users (defaults to none)
 func New(alertQueue FifoQueueProducer, logger types.Logger, cfg *config.APIConfig) *Server {
 	logger = internal.NewUniqueFieldsLogger(logger)
 
@@ -301,6 +306,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.metrics.CounterAdd(alertRateLimiterErrorsMetric, 0)
 	s.registerAlertIntakeMetrics()
 	s.registerAuthMetrics()
+	s.registerRecipientMetrics()
 	s.logAuthState()
 
 	engine := s.newEngine() //nolint:contextcheck // Request handlers (including the auth middleware) use the request context.

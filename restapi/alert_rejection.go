@@ -41,6 +41,7 @@ var allRejectReasons = []string{ //nolint:gochecknoglobals // Constant list
 	rejectReasonChannelArchived, rejectReasonChannelReadOnly, rejectReasonNotInChannel, rejectReasonTooManyUsers, rejectReasonRateLimited,
 	rejectReasonMissingEncryptionKey, rejectReasonEncryptionFailed, rejectReasonQueueError,
 	rejectReasonForbiddenChannel, rejectReasonAuthorizationFailed,
+	rejectReasonRecipientNotFound, rejectReasonRecipientUnavailable, rejectReasonRecipientResolverFailed, rejectReasonForbiddenRecipient,
 }
 
 // alertRejectionError is an error that carries the reason an alert was rejected.
