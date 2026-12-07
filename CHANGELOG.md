@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-07
+
 ### Added
 - Routing of alerts to single Slack users, as direct messages: `Server.WithRecipientResolver` sets a pluggable `types.RecipientResolver`, which resolves the new alert field `recipientKey` to a Slack user ID or email, and authorizes the caller. `slackChannelId` still wins; `recipientKey` wins over `routeKey`, which is the fallback when the key resolves to no one. Emails are looked up with `users.lookupByEmail`, and direct messages are opened with `conversations.open` (both cached)
 - New rejection reasons `recipient_not_found`, `recipient_unavailable`, `recipient_resolver_failed` (HTTP 500) and `forbidden_recipient` (HTTP 403) in `alerts_rejected_total`
@@ -21,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Per-channel metrics of direct messages use the `channel` label `direct_message` (the sum over all direct messages for `channel_open_issues`), also for `http_alerts_rate_limited_total` in the API. Dashboard descriptions of per-channel panels mention the label, and the Slack client cache panels have colors for `users.lookupByEmail` and `conversations.open`
 - `restapi.SlackClient` has the new methods `LookupUserIDByEmail` and `OpenDirectMessage`
 - The API reports a direct message with a deactivated user as archived
-- Requires `github.com/slackmgr/types` with `Alert.RecipientKey` and `RecipientResolver` (unreleased)
+- Requires `github.com/slackmgr/types` v0.18.0
 
 ## [0.36.1] - 2026-12-03
 
@@ -765,7 +767,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.36.1...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/slackmgr/core/compare/v0.36.1...v0.37.0
 [0.36.1]: https://github.com/slackmgr/core/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/slackmgr/core/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/slackmgr/core/compare/v0.34.0...v0.35.0
