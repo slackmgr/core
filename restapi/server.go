@@ -720,7 +720,7 @@ func (s *Server) createClientErrorAlert(err error, statusCode int, debugFields m
 	alert.AutoResolveSeconds = 3600
 	alert.ArchivingDelaySeconds = 24 * 3600
 
-	alert.Text = fmt.Sprintf("*Target*: `%s`\n*Error*: `%s`", targetChannel, sanitizeErrorReportCode(err.Error(), maxErrorReportErrorLength))
+	alert.Text = fmt.Sprintf("*Target*: `%s`\n*Error*: `%s`", targetChannel, escapeErrorReportCode(err.Error(), maxErrorReportErrorLength))
 
 	for k, v := range debugFields {
 		v = strings.ReplaceAll(v, "`", "")
@@ -749,12 +749,29 @@ const (
 	maxErrorReportErrorLength  = 1000
 )
 
-// sanitizeErrorReportCode prepares a value that may hold client input (an error message or a target channel or
-// route key) for an inline code span in a client error alert: it removes backticks (which would end the code
-// span), angle brackets (Slack mentions and links), the :status: placeholder and newlines, and truncates the
-// value to maxLen bytes.
+// sanitizeErrorReportCode prepares a value that may hold client input (a target channel or route key) for an
+// inline code span in a client error alert: it removes backticks (which would end the code span), angle brackets
+// (Slack mentions and links), the :status: placeholder and newlines, and truncates the value to maxLen bytes.
 func sanitizeErrorReportCode(v string, maxLen int) string {
-	v = strings.NewReplacer("`", "", "<", "", ">", "", ":status:", "", "\r", " ", "\n", " ").Replace(v)
+	return truncateErrorReportCode(errorReportCodeCleaner.Replace(strings.NewReplacer("<", "", ">", "").Replace(v)), maxLen)
+}
+
+// escapeErrorReportCode prepares an error message, which may hold client input, for an inline code span in a client
+// error alert. Unlike [sanitizeErrorReportCode], it keeps angle brackets (as in "expected value >=30"), escaping
+// them as Slack mrkdwn entities, so that they show as typed but cannot form Slack mentions or links. The value is
+// truncated to maxLen bytes before escaping, so that no entity is cut.
+func escapeErrorReportCode(v string, maxLen int) string {
+	return mrkdwnEntityEscaper.Replace(truncateErrorReportCode(errorReportCodeCleaner.Replace(v), maxLen))
+}
+
+// errorReportCodeCleaner removes backticks (which would end the code span), the :status: placeholder and newlines.
+var errorReportCodeCleaner = strings.NewReplacer("`", "", ":status:", "", "\r", " ", "\n", " ") //nolint:gochecknoglobals // Read-only replacer
+
+// mrkdwnEntityEscaper escapes the control characters of Slack mrkdwn as HTML entities.
+var mrkdwnEntityEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;") //nolint:gochecknoglobals // Read-only replacer
+
+// truncateErrorReportCode trims v and truncates it to maxLen bytes, keeping it valid UTF-8.
+func truncateErrorReportCode(v string, maxLen int) string {
 	v = strings.TrimSpace(v)
 
 	if len(v) > maxLen {

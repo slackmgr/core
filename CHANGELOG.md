@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Client error alerts in the error report channel keep `<` and `>` in the error message (escaped for Slack), so validation errors show `expected value >=30` instead of `expected value =30`
+
 ## [0.38.0] - 2026-12-08
 
 ### Added

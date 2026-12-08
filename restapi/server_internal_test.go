@@ -2502,9 +2502,33 @@ func TestServer_CreateClientErrorAlert(t *testing.T) {
 		assert.NotContains(t, alert.Text, ">")
 		assert.NotContains(t, alert.Text, ":status:")
 		assert.Equal(t, 4, strings.Count(alert.Text, "`"), "only the backticks of the two code spans")
-		assert.Contains(t, alert.Text, "@U0ADMIN")
-		assert.Contains(t, alert.Text, "!channel x (route key)")
+		assert.Contains(t, alert.Text, "channel &lt;@U0ADMIN&gt;  &lt;https://evil.example|click&gt; next")
+		assert.Contains(t, alert.Text, "`!channel x (route key)`")
 		assert.NotContains(t, alert.CorrelationID, "<")
+	})
+
+	t.Run("keeps comparison operators in the error", func(t *testing.T) {
+		t.Parallel()
+
+		server, _, _ := newTestServer(t)
+		server.cfg.ErrorReportChannelID = "C-errors"
+
+		alert := server.createClientErrorAlert(
+			errors.New("autoResolveSeconds 0 is too low, expected value >=30, and <=10 & more"),
+			400,
+			nil,
+			"C123",
+		)
+
+		assert.Contains(t, alert.Text, "*Error*: `autoResolveSeconds 0 is too low, expected value &gt;=30, and &lt;=10 &amp; more`")
+	})
+
+	t.Run("does not cut an entity when truncating", func(t *testing.T) {
+		t.Parallel()
+
+		got := escapeErrorReportCode(strings.Repeat(">", 20), 10)
+
+		assert.Equal(t, strings.Repeat("&gt;", 7)+"...", got)
 	})
 
 	t.Run("truncates a long error", func(t *testing.T) {
