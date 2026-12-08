@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-08
+
 ### Added
 - Email mentions: `<@jane@example.com>` (optionally `<@jane@example.com|Jane>`) in the alert text, and `<@jane@example.com>` in escalation `slackMentions`, are translated to Slack user mentions by the API server before the alert is queued. All distinct addresses in a request are looked up once, in parallel, without waiting for Slack rate limits, within `APIConfig.MentionLookupTimeoutMs` (default 5000, 100–10,000) in total. At most 10 distinct addresses are looked up per alert text. Unresolved email mentions never fail the alert: they are posted as plain text (label, or else the address), and dropped from escalations.
-- User group mentions in escalations: `slackMentions` accepts `<!subteam^S0123456789>`, and handles (`@oncall`). The API translates handles in escalations, and plain handles in the alert text, to user group mentions when a user group has the handle (using the new cached `usergroups.list` lookup, within the same `APIConfig.MentionLookupTimeoutMs`). Other handles, and handles that cannot be looked up, are posted as they are, so Slack resolves the handles of users. Requires `github.com/slackmgr/types` with `SlackHandleMentionRegex`
+- User group mentions in escalations: `slackMentions` accepts `<!subteam^S0123456789>`, and handles (`@oncall`). The API translates handles in escalations, and plain handles in the alert text, to user group mentions when a user group has the handle (using the new cached `usergroups.list` lookup, within the same `APIConfig.MentionLookupTimeoutMs`). Other handles, and handles that cannot be looked up, are posted as they are, so Slack resolves the handles of users.
 - Metric `group_mention_lookups_total{result}` (`resolved`, `not_found`, `error`, `timeout`), with a new dashboard panel "Group Mention Lookups by Result" in the Alert intake row
 - Metric `email_mention_lookups_total{result}` (`resolved`, `not_found`, `error`, `timeout`, `over_limit`), with a new dashboard panel "Email Mention Lookups by Result" in the Alert intake row
 - `restapi.SlackClient.LookupUserIDByEmailNoWait` and `restapi.SlackClient.ListUserGroupHandlesNoWait`
@@ -19,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `@everyone` is neutralized to `@everyone` in bold, like other muted mentions, instead of `*everyone*`
 - Muted and removed mentions without a label are shown with the name of the user (display name, else real name) or the handle of the user group, as `@Name` in bold that notifies no one, instead of the raw ID (`*U0123456789*`). Names are looked up when the post is created or updated, with the cached `users.info` and the new cached `usergroups.list` lookup (at most 2 seconds per post), and the ID is shown if the lookup fails. Labelled mentions still show their label. New `slack_action` value `usergroups.list` in `slack_client_cache_requests_total`, with a color override in the dashboard panels "Slack Client Cache Hit Ratio" and "Stale Lookups Served"
 - Mentions are muted one by one: a mention that notified within the last hour is muted, while new mentions in the same text still notify. Before, all mentions were compared as one string, so adding a mention un-muted all of them, and escalation mentions (`*Att:*`) un-muted the body mentions on every alert. The issue field `slackMentionTimes` replaces `lastSlackMention` and `lastSlackMentionTime`, which are migrated when the issue is next processed
+- README section "Slack Mentions" documents the supported forms, translation, muting and limits
+- Requires `github.com/slackmgr/types` v0.19.0
 
 ### Fixed
 - Text over 2,800 characters could be split inside a Slack token, breaking mentions and links with spaces in their label (e.g. `<@U123|Jane Doe>`) across two blocks. The text is no longer split inside a token
@@ -789,7 +793,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/slackmgr/core/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/slackmgr/core/compare/v0.36.1...v0.37.0
 [0.36.1]: https://github.com/slackmgr/core/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/slackmgr/core/compare/v0.35.0...v0.36.0
