@@ -11,8 +11,14 @@ import (
 )
 
 var (
-	slackMentionRegex         = regexp.MustCompile(`<[@!]([^>\s]+)>`)
-	slackMentionEveryoneRegex = regexp.MustCompile(`(?i)<[@!]everyone>`)
+	// slackMentionRegex matches Slack mentions that notify someone: users (<@U123>), user groups (<!subteam^S123>),
+	// and <!here>, <!channel>, <!group> and <!everyone>. Each may have a label (<@U123|Jane Doe>), which may contain
+	// spaces. Group 1 is the target (without the angle brackets), group 2 the label. Other special tokens, such as
+	// <!date^...>, do not notify anyone and are not matched.
+	slackMentionRegex = regexp.MustCompile(`(?i)<(@[^>|\s]+|!(?:here|channel|group|everyone)|!subteam\^[^>|\s]+)(?:\|([^>]*))?>`)
+
+	// slackMentionEveryoneRegex matches <!everyone> and <@everyone>, with or without a label.
+	slackMentionEveryoneRegex = regexp.MustCompile(`(?i)<[@!]everyone(?:\|[^>]*)?>`)
 
 	// nowFunc returns the current time. It can be overridden in tests for deterministic behavior.
 	nowFunc = time.Now //nolint:gochecknoglobals // Required for testing time-dependent code
@@ -802,24 +808,45 @@ func (issue *Issue) setArchivingTime() {
 	issue.ArchiveTime = issue.LastAlertReceived.Add(issue.AutoResolvePeriod + issue.ArchiveDelay)
 }
 
+// neutralizeSlackMentions replaces the Slack mentions in text with bold text that notifies no one: the label of
+// the mention if it has one (<@U123|Jane Doe> becomes *Jane Doe*), otherwise the target without its prefix
+// (<@U123> becomes *U123*, <!here> becomes *here*).
+func neutralizeSlackMentions(text string) string {
+	return slackMentionRegex.ReplaceAllStringFunc(text, func(m string) string {
+		sub := slackMentionRegex.FindStringSubmatch(m)
+
+		if label := strings.TrimSpace(strings.ReplaceAll(sub[2], "*", "")); label != "" {
+			return "*" + label + "*"
+		}
+
+		return "*" + sub[1][1:] + "*"
+	})
+}
+
+// ReplaceEveryoneMentions replaces all <!everyone> and <@everyone> mentions in text (with or without a label)
+// with repl.
+func ReplaceEveryoneMentions(text, repl string) string {
+	return slackMentionEveryoneRegex.ReplaceAllLiteralString(text, repl)
+}
+
 // sanitizeSlackMentions ensures that no illegal mentions are present, and that mentions are muted when required
 func (issue *Issue) sanitizeSlackMentions(skipMuting bool) {
 	// Mentions are only allowed in the alert text
-	issue.LastAlert.Header = slackMentionRegex.ReplaceAllString(issue.LastAlert.Header, "*$1*")
-	issue.LastAlert.HeaderWhenResolved = slackMentionRegex.ReplaceAllString(issue.LastAlert.HeaderWhenResolved, "*$1*")
-	issue.LastAlert.Author = slackMentionRegex.ReplaceAllString(issue.LastAlert.Author, "*$1*")
-	issue.LastAlert.Host = slackMentionRegex.ReplaceAllString(issue.LastAlert.Host, "*$1*")
-	issue.LastAlert.Footer = slackMentionRegex.ReplaceAllString(issue.LastAlert.Footer, "*$1*")
-	issue.LastAlert.FallbackText = slackMentionRegex.ReplaceAllString(issue.LastAlert.FallbackText, "*$1*")
-	issue.LastAlert.TextWhenResolved = slackMentionRegex.ReplaceAllString(issue.LastAlert.TextWhenResolved, "*$1*")
+	issue.LastAlert.Header = neutralizeSlackMentions(issue.LastAlert.Header)
+	issue.LastAlert.HeaderWhenResolved = neutralizeSlackMentions(issue.LastAlert.HeaderWhenResolved)
+	issue.LastAlert.Author = neutralizeSlackMentions(issue.LastAlert.Author)
+	issue.LastAlert.Host = neutralizeSlackMentions(issue.LastAlert.Host)
+	issue.LastAlert.Footer = neutralizeSlackMentions(issue.LastAlert.Footer)
+	issue.LastAlert.FallbackText = neutralizeSlackMentions(issue.LastAlert.FallbackText)
+	issue.LastAlert.TextWhenResolved = neutralizeSlackMentions(issue.LastAlert.TextWhenResolved)
 
 	for _, f := range issue.LastAlert.Fields {
-		f.Title = slackMentionRegex.ReplaceAllString(f.Title, "*$1*")
-		f.Value = slackMentionRegex.ReplaceAllString(f.Value, "*$1*")
+		f.Title = neutralizeSlackMentions(f.Title)
+		f.Value = neutralizeSlackMentions(f.Value)
 	}
 
 	// @everyone is never allowed, even in the text field
-	issue.LastAlert.Text = slackMentionEveryoneRegex.ReplaceAllString(issue.LastAlert.Text, "*everyone*")
+	issue.LastAlert.Text = ReplaceEveryoneMentions(issue.LastAlert.Text, "*everyone*")
 
 	// Find all mentions in the alert text
 	mentions := slackMentionRegex.FindAllString(issue.LastAlert.Text, -1)
@@ -843,6 +870,6 @@ func (issue *Issue) sanitizeSlackMentions(skipMuting bool) {
 		issue.LastSlackMentionTime = nowFunc().UTC()
 		issue.LastSlackMention = mentionsString
 	} else {
-		issue.LastAlert.Text = slackMentionRegex.ReplaceAllString(issue.LastAlert.Text, "*$1*")
+		issue.LastAlert.Text = neutralizeSlackMentions(issue.LastAlert.Text)
 	}
 }

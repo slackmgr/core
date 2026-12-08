@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `<!everyone>` with a label (e.g. `<!everyone|everyone>`) was not blocked, and was posted as a live mention in the alert text
+- Mentions with a label containing spaces (e.g. `<@U123|Jane Doe>`, `<!here|on call>`) were not removed from header, footer, author, host, fields, fallback text, resolved text and webhook status text, and were never muted in the alert text
+- Special tokens that notify no one, such as `<!date^...>`, are no longer treated as mentions: they are left unchanged in all fields, and no longer affect mention muting
+- Muted and removed mentions with a label are shown as the label (`<@U123|Jane Doe>` becomes *Jane Doe*)
+
 ## [0.37.0] - 2026-12-07
 
 ### Added

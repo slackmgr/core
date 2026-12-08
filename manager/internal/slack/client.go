@@ -988,12 +988,12 @@ func (c *Client) getPostBlocks(issue *models.Issue, action models.SlackAction, m
 }
 
 func newMrkdwnTextBlock(text string) *slack.TextBlockObject {
-	text = strings.ReplaceAll(text, "<!everyone>", "everyone")
+	text = models.ReplaceEveryoneMentions(text, "everyone")
 	return slack.NewTextBlockObject("mrkdwn", text, false, false)
 }
 
 func newPlainTextTextBlock(text string) *slack.TextBlockObject {
-	text = strings.ReplaceAll(text, "<!everyone>", "everyone")
+	text = models.ReplaceEveryoneMentions(text, "everyone")
 	return slack.NewTextBlockObject("plain_text", text, true, false)
 }
 

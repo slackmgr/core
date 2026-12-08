@@ -1548,6 +1548,79 @@ func TestSlackMentionHandling(t *testing.T) {
 		assert.Equal(t, "abc *everyone* hei *everyone*", issue.LastAlert.Text)
 	})
 
+	t.Run("labelled everyone mention is not allowed in the text field", func(t *testing.T) {
+		t.Parallel()
+
+		issue := Issue{
+			LastAlert: &Alert{
+				Alert: types.Alert{
+					Text: "abc <!everyone|everyone> hei <@everyone|all of you>",
+				},
+			},
+		}
+		issue.sanitizeSlackMentions(false)
+		assert.Equal(t, "abc *everyone* hei *everyone*", issue.LastAlert.Text)
+	})
+
+	t.Run("labelled mentions with spaces are only allowed in the text field", func(t *testing.T) {
+		t.Parallel()
+
+		issue := Issue{
+			LastAlert: &Alert{
+				Alert: types.Alert{
+					Footer:           "hei <@U1|Jane Doe>",
+					FallbackText:     "hei <!here|on call>",
+					TextWhenResolved: "hei <!subteam^S1|@team a>",
+					Text:             "hei <@U2|John Doe>",
+					Fields: []*types.Field{
+						{Title: "<!channel|all here>", Value: "<@U3|Bob Smith>"},
+					},
+				},
+			},
+		}
+		issue.sanitizeSlackMentions(false)
+		assert.Equal(t, "hei *Jane Doe*", issue.LastAlert.Footer)
+		assert.Equal(t, "hei *on call*", issue.LastAlert.FallbackText)
+		assert.Equal(t, "hei *@team a*", issue.LastAlert.TextWhenResolved)
+		assert.Equal(t, "hei <@U2|John Doe>", issue.LastAlert.Text)
+		assert.Equal(t, "*all here*", issue.LastAlert.Fields[0].Title)
+		assert.Equal(t, "*Bob Smith*", issue.LastAlert.Fields[0].Value)
+	})
+
+	t.Run("special tokens that are not mentions are left unchanged", func(t *testing.T) {
+		t.Parallel()
+
+		date := "<!date^1700000000^{date_short}|Nov 14>"
+		issue := Issue{
+			LastAlert: &Alert{
+				Alert: types.Alert{
+					Footer: date,
+					Text:   date,
+				},
+			},
+		}
+		issue.sanitizeSlackMentions(false)
+		assert.Equal(t, date, issue.LastAlert.Footer)
+		assert.Equal(t, date, issue.LastAlert.Text)
+		assert.Empty(t, issue.LastSlackMention, "a non-mention token must not count as a mention")
+	})
+
+	t.Run("labelled mentions with spaces are muted", func(t *testing.T) {
+		t.Parallel()
+
+		issue := Issue{
+			LastAlert: &Alert{
+				Alert: types.Alert{
+					Text: "abc <!here|on call> hei <@U1|Jane Doe>",
+				},
+			},
+		}
+		issue.sanitizeSlackMentions(false)
+		assert.Equal(t, "abc <!here|on call> hei <@U1|Jane Doe>", issue.LastAlert.Text)
+		issue.sanitizeSlackMentions(false)
+		assert.Equal(t, "abc *on call* hei *Jane Doe*", issue.LastAlert.Text)
+	})
+
 	t.Run("mentions are muted after first use within threshold", func(t *testing.T) {
 		issue := Issue{
 			LastAlert: &Alert{
@@ -1590,6 +1663,70 @@ func TestSlackMentionHandling(t *testing.T) {
 		issue.sanitizeSlackMentions(true)
 		assert.Equal(t, "abc <!here> hei <@bar>", issue.LastAlert.Text)
 	})
+}
+
+func TestNeutralizeSlackMentions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"empty", "", ""},
+		{"no mentions", "plain text", "plain text"},
+		{"user", "hi <@U123>", "hi *U123*"},
+		{"user with label", "hi <@U123|Jane Doe>", "hi *Jane Doe*"},
+		{"user with empty label", "hi <@U123|>", "hi *U123*"},
+		{"label with asterisks", "hi <@U123|*Jane*>", "hi *Jane*"},
+		{"here", "<!here>", "*here*"},
+		{"here with label", "<!here|on call team>", "*on call team*"},
+		{"channel", "<!channel>", "*channel*"},
+		{"group", "<!group>", "*group*"},
+		{"everyone", "<!everyone>", "*everyone*"},
+		{"everyone with label", "<!everyone|everyone>", "*everyone*"},
+		{"keywords are case-insensitive", "<!HERE> <!Channel>", "*HERE* *Channel*"},
+		{"user group", "<!subteam^S123>", "*subteam^S123*"},
+		{"user group with label", "<!subteam^S123|@oncall>", "*@oncall*"},
+		{"multiple", "<@U1> and <!here|x> and <@U2|Bob Smith>", "*U1* and *x* and *Bob Smith*"},
+		{"date token is not a mention", "<!date^1700000000^{date_short}|Nov 14>", "<!date^1700000000^{date_short}|Nov 14>"},
+		{"unknown special token is not a mention", "<!foo>", "<!foo>"},
+		{"channel link is not a mention", "<#C123|general>", "<#C123|general>"},
+		{"url link is not a mention", "<https://example.com|link>", "<https://example.com|link>"},
+		{"user with whitespace is not a mention", "<@U1 23>", "<@U1 23>"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, neutralizeSlackMentions(tt.in))
+		})
+	}
+}
+
+func TestReplaceEveryoneMentions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"no mention", "everyone here", "everyone here"},
+		{"bang", "<!everyone>", "X"},
+		{"at", "<@everyone>", "X"},
+		{"with label", "<!everyone|everyone>", "X"},
+		{"with spaced label", "<@everyone|all of you>", "X"},
+		{"case-insensitive", "<!EVERYONE>", "X"},
+		{"other mentions untouched", "<!here> <@U1>", "<!here> <@U1>"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, ReplaceEveryoneMentions(tt.in, "X"))
+		})
+	}
 }
 
 func TestIssue_SlackPostPending(t *testing.T) {

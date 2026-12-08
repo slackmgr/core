@@ -17,6 +17,16 @@ func TestNewHeaderBlock(t *testing.T) {
 	assert.NotNil(t, foo)
 }
 
+func TestTextBlocksRemoveEveryoneMentions(t *testing.T) {
+	t.Parallel()
+
+	in := "a <!everyone> b <!everyone|everyone> c <@everyone|all of you> d <!here>"
+	want := "a everyone b everyone c everyone d <!here>"
+
+	assert.Equal(t, want, newMrkdwnTextBlock(in).Text)
+	assert.Equal(t, want, newPlainTextTextBlock(in).Text)
+}
+
 func TestFindCutPoint(t *testing.T) {
 	t.Parallel()
 

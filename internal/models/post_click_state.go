@@ -158,7 +158,7 @@ func (issue *Issue) isLatestClick(result *WebhookResultParams) bool {
 func sanitizeAfterClick(afterClick *types.WebhookAfterClick) types.WebhookAfterClick {
 	c := *afterClick
 	c.HideWebhookIDs = slices.Clone(c.HideWebhookIDs)
-	c.StatusText = slackMentionRegex.ReplaceAllString(c.StatusText, "*$1*")
+	c.StatusText = neutralizeSlackMentions(c.StatusText)
 
 	return c
 }
