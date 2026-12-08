@@ -864,8 +864,8 @@ func callAPIWithPolicy[V any, W any](ctx context.Context, c *SlackAPIClient, log
 
 		logger.
 			WithField("action", action).
-			WithField("response_val_1", val1).
-			WithField("response_val_2", val2).
+			WithField("response_val_1", loggableResponse(action, val1)).
+			WithField("response_val_2", loggableResponse(action, val2)).
 			WithField("error", err).
 			Debug("Slack API call response")
 
@@ -1007,4 +1007,22 @@ func (c *SlackAPIClient) listUserGroupHandles(ctx context.Context, noWait bool) 
 	}
 
 	return handles, nil
+}
+
+// personalDataActions are the Slack API methods whose responses hold personal data (user profiles, with email
+// addresses and phone numbers). Their responses are not logged.
+var personalDataActions = map[string]struct{}{"users.lookupByEmail": {}, "users.info": {}} //nolint:gochecknoglobals // Read-only lookup table
+
+// loggableResponse returns the value of a Slack API response to log for the action: the value itself, or for
+// actions with personal data in the response, only the user ID (of a user response), or else nothing.
+func loggableResponse(action string, v any) any {
+	if _, ok := personalDataActions[action]; !ok {
+		return v
+	}
+
+	if user, ok := v.(*slack.User); ok && user != nil {
+		return map[string]string{"id": user.ID}
+	}
+
+	return nil
 }

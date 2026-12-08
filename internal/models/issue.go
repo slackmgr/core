@@ -821,7 +821,7 @@ func (issue *Issue) sanitizeSlackMentions(skipMuting bool) {
 	}
 
 	// @everyone is never allowed, even in the text field
-	issue.LastAlert.Text = NeutralizeEveryoneMentions(issue.LastAlert.Text, "*everyone*")
+	issue.LastAlert.Text = NeutralizeEveryoneMentions(issue.LastAlert.Text, "*@"+wordJoiner+"everyone*")
 
 	issue.muteSlackMentions(skipMuting)
 }

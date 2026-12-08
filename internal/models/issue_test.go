@@ -1545,7 +1545,7 @@ func TestSlackMentionHandling(t *testing.T) {
 			},
 		}
 		issue.sanitizeSlackMentions(false)
-		assert.Equal(t, "abc *everyone* hei *everyone*", issue.LastAlert.Text)
+		assert.Equal(t, "abc *@\u2060everyone* hei *@\u2060everyone*", issue.LastAlert.Text)
 	})
 
 	t.Run("labelled everyone mention is not allowed in the text field", func(t *testing.T) {
@@ -1559,7 +1559,7 @@ func TestSlackMentionHandling(t *testing.T) {
 			},
 		}
 		issue.sanitizeSlackMentions(false)
-		assert.Equal(t, "abc *everyone* hei *everyone*", issue.LastAlert.Text)
+		assert.Equal(t, "abc *@\u2060everyone* hei *@\u2060everyone*", issue.LastAlert.Text)
 	})
 
 	t.Run("labelled mentions with spaces are only allowed in the text field", func(t *testing.T) {

@@ -20,15 +20,44 @@ func TestNewHeaderBlock(t *testing.T) {
 func TestTextBlocksRemoveEveryoneMentions(t *testing.T) {
 	t.Parallel()
 
-	in := "a <!everyone> b <!everyone|everyone> c <@everyone|all of you> d <!here>"
-	want := "a everyone b everyone c everyone d <!here>"
+	in := "a <!everyone> b <!everyone|everyone> c <@everyone|all of you> d <!here> e @everyone"
 
-	assert.Equal(t, want, newMrkdwnTextBlock(in).Text)
-	assert.Equal(t, want, newPlainTextTextBlock(in).Text)
+	assert.Equal(t, "a *@\u2060everyone* b *@\u2060everyone* c *@\u2060everyone* d <!here> e @\u2060everyone", newMrkdwnTextBlock(in).Text)
+	assert.Equal(t, "a @\u2060everyone b @\u2060everyone c @\u2060everyone d <!here> e @\u2060everyone", newPlainTextTextBlock(in).Text)
 }
 
 func TestFindCutPoint(t *testing.T) {
 	t.Parallel()
+
+	t.Run("space inside a labelled mention", func(t *testing.T) {
+		t.Parallel()
+		// The last space in the window is inside the label of the mention, which starts at byte 2650.
+		s := strings.Repeat("a", 2650) + "<@U1|Jane Doe>" + strings.Repeat("b", 300)
+		cut := findCutPoint(s)
+		assert.Equal(t, 2650, cut)
+		assert.True(t, strings.HasPrefix(s[cut:], "<@U1|Jane Doe>"))
+	})
+
+	t.Run("hard cut inside a long link", func(t *testing.T) {
+		t.Parallel()
+		s := strings.Repeat("a", 2600) + "<https://example.com/" + strings.Repeat("x", 300) + "|link>" + strings.Repeat("b", 100)
+		cut := findCutPoint(s)
+		assert.Equal(t, 2600, cut)
+	})
+
+	t.Run("token before the cut is not affected", func(t *testing.T) {
+		t.Parallel()
+		s := strings.Repeat("a", 2550) + "<@U1> " + strings.Repeat("b", 400)
+		cut := findCutPoint(s)
+		assert.Equal(t, 2556, cut)
+	})
+
+	t.Run("stray angle bracket is not a token", func(t *testing.T) {
+		t.Parallel()
+		s := strings.Repeat("a", 2600) + "x < y and " + strings.Repeat("b", 400)
+		cut := findCutPoint(s)
+		assert.Equal(t, 2610, cut, "the cut is not moved back to the stray <")
+	})
 
 	// base returns a string of exactly n ASCII bytes.
 	base := func(n int) string { return strings.Repeat("a", n) }

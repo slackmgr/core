@@ -994,12 +994,12 @@ func (c *Client) getPostBlocks(issue *models.Issue, action models.SlackAction, m
 }
 
 func newMrkdwnTextBlock(text string) *slack.TextBlockObject {
-	text = models.NeutralizeEveryoneMentions(text, "everyone")
+	text = models.NeutralizeEveryoneMentions(text, "*@\u2060everyone*")
 	return slack.NewTextBlockObject("mrkdwn", text, false, false)
 }
 
 func newPlainTextTextBlock(text string) *slack.TextBlockObject {
-	text = models.NeutralizeEveryoneMentions(text, "everyone")
+	text = models.NeutralizeEveryoneMentions(text, "@\u2060everyone")
 	return slack.NewTextBlockObject("plain_text", text, true, false)
 }
 
@@ -1202,7 +1202,13 @@ func getTextBlocks(alertText, statusEmoji string, method postUpdateMethod) []sla
 // It searches s[2500:2700] for a natural break in priority order:
 // double newline → single newline → space.
 // If none found, falls back to 2700, adjusted to a valid UTF-8 rune boundary.
+// The cut is moved back to the start of a Slack token (a mention or link) that it would split.
 func findCutPoint(s string) int {
+	return avoidCuttingToken(s, naturalCutPoint(s))
+}
+
+// naturalCutPoint returns the cut point of findCutPoint, without regard to Slack tokens.
+func naturalCutPoint(s string) int {
 	const (
 		searchStart = 2500
 		cutTarget   = 2700
@@ -1225,6 +1231,23 @@ func findCutPoint(s string) int {
 		cut--
 	}
 	return cut
+}
+
+// avoidCuttingToken moves the cut point back to the start of a Slack token (a mention or link, such as
+// <@U123|Jane Doe> or <https://example.com|link text>) if the cut is inside one, so that the token is kept whole.
+// A < counts as the start of a token if a > follows after the cut, with no <, > or newline in between.
+func avoidCuttingToken(s string, cut int) int {
+	start := strings.LastIndexAny(s[:cut], "<>\n")
+	if start <= 0 || s[start] != '<' {
+		return cut
+	}
+
+	end := strings.IndexAny(s[cut:], "<>\n")
+	if end < 0 || s[cut+end] != '>' {
+		return cut
+	}
+
+	return start
 }
 
 // recordPost counts a Slack post operation, and records an insights event for it if insights are enabled.

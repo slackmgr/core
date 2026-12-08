@@ -32,6 +32,32 @@ func TestResolveMentions_GroupHandles(t *testing.T) {
 		assert.InDelta(t, 1.0, ts.metrics.counter(groupMentionLookupsTotalMetric, groupMentionResultNotFound), 0)
 	})
 
+	t.Run("handles of user groups in the text are translated", func(t *testing.T) {
+		t.Parallel()
+
+		ts, fake := newEmailMentionTestServer(t)
+		fake.groups = map[string]string{"S1": "oncall"}
+
+		alert := &types.Alert{Text: "Ping @OnCall and @jane, not `@oncall`, mail oncall@example.com, @here"}
+		ts.resolveMentions(t.Context(), alert)
+
+		assert.Equal(t, "Ping <!subteam^S1> and @jane, not `@oncall`, mail oncall@example.com, @here", alert.Text)
+		assert.InDelta(t, 1.0, ts.metrics.counter(groupMentionLookupsTotalMetric, groupMentionResultResolved), 0)
+		assert.InDelta(t, 1.0, ts.metrics.counter(groupMentionLookupsTotalMetric, groupMentionResultNotFound), 0, "@here is never looked up")
+	})
+
+	t.Run("special handles alone cause no lookup", func(t *testing.T) {
+		t.Parallel()
+
+		ts, fake := newEmailMentionTestServer(t)
+
+		alert := &types.Alert{Text: "@here @channel @everyone", Escalation: []*types.Escalation{{SlackMentions: []string{"@here"}}}}
+		ts.resolveMentions(t.Context(), alert)
+
+		assert.Equal(t, "@here @channel @everyone", alert.Text)
+		assert.Zero(t, fake.groupCalls)
+	})
+
 	t.Run("lookup error keeps the handles", func(t *testing.T) {
 		t.Parallel()
 

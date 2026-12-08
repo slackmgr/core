@@ -32,6 +32,9 @@ func TestSlackMentionKeys(t *testing.T) {
 		{"handle in inline code is not a handle", "run `@jane`", nil},
 		{"neutralized handle is not a handle", "@" + wj + "jane", nil},
 		{"lone @ is not a handle", "a @ b", nil},
+		{"handle in a code block is not a handle", "see:\n```\n@Override\nvoid x()\n```\n@jane", []string{"@jane"}},
+		{"handle inside inline code is not a handle", "run `npm i @types/node` now, @jane", []string{"@jane"}},
+		{"unclosed code block does not hide handles", "```\n@jane", []string{"@jane"}},
 	}
 
 	for _, tt := range tests {
@@ -63,6 +66,32 @@ func TestNeutralizeSlackMentions_PlainHandles(t *testing.T) {
 			assert.Equal(t, tt.want, neutralizeSlackMentions(tt.in))
 		})
 	}
+}
+
+func TestReplacePlainHandles(t *testing.T) {
+	t.Parallel()
+
+	text := "@jane and (@oncall), `@code`, mail jane@example.com, @jane"
+
+	assert.Equal(t, []string{"jane", "oncall", "jane"}, PlainHandles(text))
+
+	got := ReplacePlainHandles(text, func(handle string) (string, bool) {
+		if handle == "oncall" {
+			return "<!subteam^S1>", true
+		}
+
+		return "", false
+	})
+	assert.Equal(t, "@jane and (<!subteam^S1>), `@code`, mail jane@example.com, @jane", got)
+
+	assert.Equal(t, "no handles", ReplacePlainHandles("no handles", func(string) (string, bool) { return "x", true }))
+}
+
+func TestNeutralizeSlackMentions_Code(t *testing.T) {
+	t.Parallel()
+
+	in := "```\n@Override\n```\n`@x` @jane"
+	assert.Equal(t, "```\n@Override\n```\n`@x` @"+wj+"jane", neutralizeSlackMentions(in))
 }
 
 func newMentionTestIssue(text string) *Issue {

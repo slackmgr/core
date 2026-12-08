@@ -32,7 +32,77 @@ var (
 	// group 2 the handle. Email addresses (an @ after a letter) and explicit mentions (an @ after <) do not match,
 	// and neither do neutralized handles (a word joiner after the @).
 	plainHandleRegex = regexp.MustCompile(`(^|[\s(\[{,;:'"])@([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?)`)
+
+	// codeRegex matches code blocks (```...```) and inline code (`...`), where Slack does not resolve handles.
+	codeRegex = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
 )
+
+// plainHandleMatches returns the submatch indexes (see plainHandleRegex) of the plain handles in text, except in
+// code blocks and inline code.
+func plainHandleMatches(text string) [][]int {
+	matches := plainHandleRegex.FindAllStringSubmatchIndex(text, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+
+	code := codeRegex.FindAllStringIndex(text, -1)
+	if len(code) == 0 {
+		return matches
+	}
+
+	result := make([][]int, 0, len(matches))
+
+	for _, m := range matches {
+		at := m[4] - 1 // The @, just before the handle (group 2)
+
+		inCode := slices.ContainsFunc(code, func(c []int) bool { return at >= c[0] && at < c[1] })
+		if !inCode {
+			result = append(result, m)
+		}
+	}
+
+	return result
+}
+
+// PlainHandles returns the plain handles (without the @) in text, in order of appearance, except in code blocks
+// and inline code. Handles may repeat.
+func PlainHandles(text string) []string {
+	matches := plainHandleMatches(text)
+	handles := make([]string, 0, len(matches))
+
+	for _, m := range matches {
+		handles = append(handles, text[m[4]:m[5]])
+	}
+
+	return handles
+}
+
+// ReplacePlainHandles replaces the plain handles in text (the @ and the handle, see [PlainHandles]) with the value
+// returned by repl for the handle, if it returns true.
+func ReplacePlainHandles(text string, repl func(handle string) (string, bool)) string {
+	matches := plainHandleMatches(text)
+	if len(matches) == 0 {
+		return text
+	}
+
+	var b strings.Builder
+
+	last := 0
+
+	for _, m := range matches {
+		at := m[4] - 1
+
+		if replacement, ok := repl(text[m[4]:m[5]]); ok {
+			b.WriteString(text[last:at])
+			b.WriteString(replacement)
+			last = m[5]
+		}
+	}
+
+	b.WriteString(text[last:])
+
+	return b.String()
+}
 
 // wordJoiner is an invisible character, inserted after the @ of a plain handle to stop Slack from resolving it.
 const wordJoiner = "\u2060"
@@ -81,8 +151,8 @@ func slackMentionKeys(text string) []string {
 		add(explicitMentionKey(sub[1]))
 	}
 
-	for _, sub := range plainHandleRegex.FindAllStringSubmatch(text, -1) {
-		add(plainHandleKey(sub[2]))
+	for _, handle := range PlainHandles(text) {
+		add(plainHandleKey(handle))
 	}
 
 	return keys
@@ -90,7 +160,7 @@ func slackMentionKeys(text string) []string {
 
 // hasActiveSlackMentions reports whether text has any active (not neutralized) mention, explicit or plain.
 func hasActiveSlackMentions(text string) bool {
-	return slackMentionRegex.MatchString(text) || plainHandleRegex.MatchString(text)
+	return slackMentionRegex.MatchString(text) || len(plainHandleMatches(text)) > 0
 }
 
 // neutralizeSlackMentions neutralizes all mentions in text, explicit and plain, so that it notifies no one.
@@ -105,7 +175,8 @@ func neutralizeSlackMentions(text string) string {
 //     a muted mention marker: their target in bold, after an @ and a word joiner (<@U123> becomes *@\u2060U123*, <!here>
 //     becomes *@\u2060here*). The manager replaces the markers of users and user groups with their names when posting
 //     (see [ReplaceMutedMentionNames]).
-//   - Plain handles get a word joiner after the @, which looks the same, but is not resolved by Slack.
+//   - Plain handles get a word joiner after the @, which looks the same, but is not resolved by Slack. Handles in
+//     code blocks and inline code are left as they are, since Slack does not resolve them.
 func neutralizeSlackMentionsIf(text string, mute func(key string) bool) string {
 	text = slackMentionRegex.ReplaceAllStringFunc(text, func(m string) string {
 		sub := slackMentionRegex.FindStringSubmatch(m)
@@ -121,14 +192,12 @@ func neutralizeSlackMentionsIf(text string, mute func(key string) bool) string {
 		return "*@" + wordJoiner + sub[1][1:] + "*"
 	})
 
-	return plainHandleRegex.ReplaceAllStringFunc(text, func(m string) string {
-		sub := plainHandleRegex.FindStringSubmatch(m)
-
-		if mute != nil && !mute(plainHandleKey(sub[2])) {
-			return m
+	return ReplacePlainHandles(text, func(handle string) (string, bool) {
+		if mute != nil && !mute(plainHandleKey(handle)) {
+			return "", false
 		}
 
-		return sub[1] + "@" + wordJoiner + sub[2]
+		return "@" + wordJoiner + handle, true
 	})
 }
 

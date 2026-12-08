@@ -14,14 +14,15 @@ import (
 //     Email mentions that are not resolved are posted as plain text in the text (their label, or else the email
 //     address), and dropped from escalation mentions. At most maxEmailMentionsPerAlert distinct addresses in the text of each
 //     alert are looked up.
-//   - Handles in escalation mentions (@oncall) become user group mentions (<!subteam^S123>) when a user group has
-//     the handle. Other handles are kept, and Slack resolves the handles of users.
+//   - Plain handles in the text and handles in escalation mentions (@oncall) become user group mentions
+//     (<!subteam^S123>) when a user group has the handle. Other handles are kept, and Slack resolves the handles
+//     of users.
 //
 // It never fails. All lookups run in parallel, within APIConfig.MentionLookupTimeoutMs in total, and never wait
 // for Slack rate limits.
 func (s *Server) resolveMentions(ctx context.Context, alerts ...*types.Alert) {
 	emails, overLimit := collectEmailMentions(alerts)
-	handles := collectEscalationHandles(alerts)
+	handles := collectHandles(alerts)
 
 	if overLimit > 0 {
 		s.metrics.CounterAdd(emailMentionLookupsTotalMetric, float64(overLimit), emailMentionResultOverLimit)
