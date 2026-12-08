@@ -13,7 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `restapi.SlackClient.LookupUserIDByEmailNoWait`
 - Mention rules in the `text` and `slackMentions` descriptions of the OpenAPI spec
 
+### Changed
+- Muted and removed mentions without a label are shown with the name of the user (display name, else real name) or the handle of the user group, as `@Name` in bold that notifies no one, instead of the raw ID (`*U0123456789*`). Names are looked up when the post is created or updated, with the cached `users.info` and the new cached `usergroups.list` lookup (at most 2 seconds per post), and the ID is shown if the lookup fails. Labelled mentions still show their label. New `slack_action` value `usergroups.list` in `slack_client_cache_requests_total`, with a color override in the dashboard panels "Slack Client Cache Hit Ratio" and "Stale Lookups Served"
+- Mentions are muted one by one: a mention that notified within the last hour is muted, while new mentions in the same text still notify. Before, all mentions were compared as one string, so adding a mention un-muted all of them, and escalation mentions (`*Att:*`) un-muted the body mentions on every alert. The issue field `slackMentionTimes` replaces `lastSlackMention` and `lastSlackMentionTime`, which are migrated when the issue is next processed
+
 ### Fixed
+- Plain handles (`@jane`, `@here`, `@channel`, `@everyone`), which Slack converts to mentions itself, were not handled: they notified from fields other than the text (footer, author, host, fields), `@everyone` was not blocked, and they were never muted. Plain handles are now neutralized with an invisible word joiner after the `@` outside the alert text, `@everyone` is always neutralized, and plain handles in the text are muted like other mentions
 - `<!everyone>` with a label (e.g. `<!everyone|everyone>`) was not blocked, and was posted as a live mention in the alert text
 - Mentions with a label containing spaces (e.g. `<@U123|Jane Doe>`, `<!here|on call>`) were not removed from header, footer, author, host, fields, fallback text, resolved text and webhook status text, and were never muted in the alert text
 - Special tokens that notify no one, such as `<!date^...>`, are no longer treated as mentions: they are left unchanged in all fields, and no longer affect mention muting

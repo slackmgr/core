@@ -80,6 +80,7 @@ type slackAPI interface {
 	GetChannelInfo(ctx context.Context, channelID string) (*slack.Channel, error)
 	GetUserInfo(ctx context.Context, userID string) (*slack.User, error)
 	ListUserGroupMembers(ctx context.Context, groupID string) (map[string]struct{}, error)
+	ListUserGroupHandles(ctx context.Context) (map[string]string, error)
 	BotIsInChannel(ctx context.Context, channelID string) (bool, error)
 	BotUserID() string
 }
@@ -538,7 +539,7 @@ func (c *Client) Delete(ctx context.Context, issue *models.Issue, reason string,
 	if hardDelete {
 		deleteOrUpdateErr = c.api.ChatDeleteMessage(ctx, issue.LastAlert.SlackChannelID, issue.SlackPostID)
 	} else {
-		options, _ := c.getMessageOptionsBlocks(issue, models.ActionNone, postUpdateMethodUpdateDeleted)
+		options, _ := c.getMessageOptionsBlocks(ctx, issue, models.ActionNone, postUpdateMethodUpdateDeleted)
 		_, err := c.api.ChatUpdateMessage(ctx, issue.LastAlert.SlackChannelID, options...)
 		deleteOrUpdateErr = err
 	}
@@ -715,7 +716,7 @@ func (c *Client) createOrUpdate(ctx context.Context, issue *models.Issue, reason
 }
 
 func (c *Client) create(ctx context.Context, issue *models.Issue, reason string, action models.SlackAction) error {
-	options, fingerprint := c.getMessageOptionsBlocks(issue, action, postUpdateMethodNew)
+	options, fingerprint := c.getMessageOptionsBlocks(ctx, issue, action, postUpdateMethodNew)
 
 	logger := c.logger.WithFields(issue.LogFields()).WithField("post_update_reason", reason)
 
@@ -779,7 +780,7 @@ func (c *Client) savePendingPost(ctx context.Context, issue *models.Issue) error
 }
 
 func (c *Client) update(ctx context.Context, issue *models.Issue, reason string, action models.SlackAction) error {
-	options, fingerprint := c.getMessageOptionsBlocks(issue, action, postUpdateMethodUpdate)
+	options, fingerprint := c.getMessageOptionsBlocks(ctx, issue, action, postUpdateMethodUpdate)
 
 	logger := c.logger.WithFields(issue.LogFields()).WithField("post_update_reason", reason)
 
@@ -841,8 +842,13 @@ func handlePermanentPostError(logger types.Logger, issue *models.Issue, action m
 
 // getMessageOptionsBlocks returns the message options for the issue post, and the fingerprint of the post content
 // (see [models.SlackPostFingerprint]).
-func (c *Client) getMessageOptionsBlocks(issue *models.Issue, action models.SlackAction, method postUpdateMethod) ([]slack.MsgOption, models.SlackPostFingerprint) {
+//
+// Muted mentions are shown with the names of their users and user groups (see [Client.resolveMutedMentionNames]).
+// The fingerprint is computed before, so that a name lookup that fails or changes does not count as a content change.
+func (c *Client) getMessageOptionsBlocks(ctx context.Context, issue *models.Issue, action models.SlackAction, method postUpdateMethod) ([]slack.MsgOption, models.SlackPostFingerprint) {
 	blocks := c.getPostBlocks(issue, action, method)
+	fingerprint := postFingerprint(issue, action, blocks)
+	fallbackText := c.resolveMutedMentionNames(ctx, blocks.blocks(), issue.LastAlert.FallbackText)
 
 	options := []slack.MsgOption{slack.MsgOptionBlocks(blocks.blocks()...), slack.MsgOptionUsername(issue.LastAlert.Username), slack.MsgOptionAsUser(false)}
 
@@ -867,11 +873,11 @@ func (c *Client) getMessageOptionsBlocks(issue *models.Issue, action models.Slac
 		options = append(options, slack.MsgOptionPost())
 	}
 
-	if issue.LastAlert.FallbackText != "" {
-		options = append(options, slack.MsgOptionText(issue.LastAlert.FallbackText, false))
+	if fallbackText != "" {
+		options = append(options, slack.MsgOptionText(fallbackText, false))
 	}
 
-	return options, postFingerprint(issue, action, blocks)
+	return options, fingerprint
 }
 
 // getMessageBlocks returns the Slack blocks for the issue post.
@@ -988,12 +994,12 @@ func (c *Client) getPostBlocks(issue *models.Issue, action models.SlackAction, m
 }
 
 func newMrkdwnTextBlock(text string) *slack.TextBlockObject {
-	text = models.ReplaceEveryoneMentions(text, "everyone")
+	text = models.NeutralizeEveryoneMentions(text, "everyone")
 	return slack.NewTextBlockObject("mrkdwn", text, false, false)
 }
 
 func newPlainTextTextBlock(text string) *slack.TextBlockObject {
-	text = models.ReplaceEveryoneMentions(text, "everyone")
+	text = models.NeutralizeEveryoneMentions(text, "everyone")
 	return slack.NewTextBlockObject("plain_text", text, true, false)
 }
 

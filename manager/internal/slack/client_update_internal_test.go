@@ -542,7 +542,7 @@ func TestGetMessageOptionsBlocks_DisablesUnfurl(t *testing.T) {
 			issue := newUpdateTestIssue("a", "ts-a")
 			issue.LastAlert.Link = "https://example.com/some/page"
 
-			options, _ := c.getMessageOptionsBlocks(issue, models.ActionAlert, tt.method)
+			options, _ := c.getMessageOptionsBlocks(t.Context(), issue, models.ActionAlert, tt.method)
 
 			_, values, err := slackapi.UnsafeApplyMsgOptions("", updateTestChannel, "", options...)
 			require.NoError(t, err)

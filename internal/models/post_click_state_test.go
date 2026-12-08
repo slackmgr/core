@@ -87,7 +87,7 @@ func TestIssue_RegisterWebhookClick(t *testing.T) {
 		assert.Equal(t, "U123", pending.UserID)
 		assert.Equal(t, "Jane", pending.UserRealName)
 		assert.Equal(t, clicked, pending.Clicked)
-		assert.Equal(t, "Restart in progress *here* *U999*", pending.AfterClick.StatusText)
+		assert.Equal(t, "Restart in progress *@\u2060here* *@\u2060U999*", pending.AfterClick.StatusText)
 		assert.Equal(t, types.WebhookHideButtonsClicked, pending.AfterClick.HideButtons)
 		assert.True(t, pending.ExpiresAt.IsZero())
 		assert.Nil(t, issue.PostClick)
@@ -97,7 +97,7 @@ func TestIssue_RegisterWebhookClick(t *testing.T) {
 		webhook.AfterClick.HideWebhookIDs[0] = "changed"
 		webhook.AfterClick.StatusText = "changed"
 		assert.Equal(t, []string{"rollback"}, pending.AfterClick.HideWebhookIDs)
-		assert.Equal(t, "Restart in progress *here* *U999*", pending.AfterClick.StatusText)
+		assert.Equal(t, "Restart in progress *@\u2060here* *@\u2060U999*", pending.AfterClick.StatusText)
 	})
 
 	t.Run("a new click replaces pending but keeps the active state", func(t *testing.T) {
@@ -254,7 +254,7 @@ func TestIssue_ApplyWebhookResult_ReceiverAfterClick(t *testing.T) {
 		require.NotNil(t, issue.PostClick)
 		assert.Equal(t, "restart", issue.PostClick.WebhookID)
 		assert.Equal(t, types.WebhookHideButtonsAll, issue.PostClick.AfterClick.HideButtons)
-		assert.Equal(t, "Restarting 3 pods *channel*", issue.PostClick.AfterClick.StatusText)
+		assert.Equal(t, "Restarting 3 pods *@\u2060channel*", issue.PostClick.AfterClick.StatusText)
 		assert.Equal(t, "Restarting 3 pods <!channel>", override.StatusText, "the override must not be modified")
 		assert.WithinRange(t, issue.PostClick.ExpiresAt, before.Add(2*time.Minute), time.Now().UTC().Add(2*time.Minute))
 	})
@@ -278,7 +278,7 @@ func TestIssue_ApplyWebhookResult_ReceiverAfterClick(t *testing.T) {
 		assert.Equal(t, "U123", state.UserID)
 		assert.Equal(t, "Jane", state.UserRealName)
 		assert.Equal(t, cmd.Timestamp, state.Clicked)
-		assert.Equal(t, "Restarting 3 pods *channel*", state.AfterClick.StatusText)
+		assert.Equal(t, "Restarting 3 pods *@\u2060channel*", state.AfterClick.StatusText)
 		assert.False(t, state.Expired)
 		assert.True(t, issue.IsWebhookHidden("rollback"))
 	})

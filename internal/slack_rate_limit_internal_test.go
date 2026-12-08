@@ -691,6 +691,43 @@ func TestListUserGroupMembers_Caching(t *testing.T) {
 	})
 }
 
+func TestListUserGroupHandles_Caching(t *testing.T) {
+	t.Parallel()
+
+	t.Run("handles are cached", func(t *testing.T) {
+		t.Parallel()
+
+		var calls atomic.Int32
+
+		c, _, _ := newRateLimitTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			assert.Equal(t, "/usergroups.list", r.URL.Path)
+			assert.NoError(t, r.ParseForm())
+			assert.Equal(t, "true", r.Form.Get("include_disabled"))
+			writeJSON(w, map[string]any{"ok": true, "usergroups": []map[string]any{{"id": "S1", "handle": "oncall"}, {"id": "S2", "handle": "team-a"}}})
+		})
+
+		for range 2 {
+			handles, err := c.ListUserGroupHandles(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, map[string]string{"S1": "oncall", "S2": "team-a"}, handles)
+		}
+
+		assert.Equal(t, int32(1), calls.Load())
+	})
+
+	t.Run("error", func(t *testing.T) {
+		t.Parallel()
+
+		c, _, _ := newRateLimitTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, map[string]any{"ok": false, "error": "invalid_auth"})
+		})
+
+		_, err := c.ListUserGroupHandles(context.Background())
+		require.Error(t, err)
+	})
+}
+
 func TestGetUserIDsInChannel_Caching(t *testing.T) {
 	t.Parallel()
 
