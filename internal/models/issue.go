@@ -17,8 +17,8 @@ const (
 	// This short delay helps handle alert spam situations where multiple alerts arrive in quick succession.
 	fireAndForgetArchiveDelay = 30 * time.Second
 
-	// mentionMutingThreshold is the minimum time that must pass before the same Slack mentions
-	// are allowed to trigger notifications again. This prevents mention spam.
+	// mentionMutingThreshold is the minimum time that must pass before the same Slack mention (by muting key, see
+	// muteSlackMentions) is allowed to notify again in an issue. This prevents mention spam.
 	mentionMutingThreshold = time.Hour
 
 	// SlackPostPendingGracePeriod is how long a pending Slack post (see [Issue.SlackPostPendingSince]) is waited for,
@@ -804,7 +804,8 @@ func (issue *Issue) setArchivingTime() {
 	issue.ArchiveTime = issue.LastAlertReceived.Add(issue.AutoResolvePeriod + issue.ArchiveDelay)
 }
 
-// sanitizeSlackMentions ensures that no illegal mentions are present, and that mentions are muted when required
+// sanitizeSlackMentions neutralizes the mentions in all fields but the text, and @everyone in the text, and mutes
+// the mentions in the text that notified within mentionMutingThreshold (unless skipMuting is true).
 func (issue *Issue) sanitizeSlackMentions(skipMuting bool) {
 	// Mentions are only allowed in the alert text
 	issue.LastAlert.Header = neutralizeSlackMentions(issue.LastAlert.Header)

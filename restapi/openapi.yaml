@@ -1014,13 +1014,22 @@ components:
             The text (body) of the alert, in Slack markdown. Truncated at 10000 characters. `:status:` is
             replaced with the emoji for the issue severity.
 
-            Mentions notify only in this field, and only with Slack's syntax: `<@U0123456789>` (user),
-            `<!subteam^S0123456789>` (user group), `<!here>` or `<!channel>`. `<!everyone>` is not allowed.
+            Mentions notify only in this field (and in escalation `slackMentions`); in all other fields they
+            notify no one. Supported forms: `<@U0123456789>` (user), `<!subteam^S0123456789>` (user group),
+            `<!here>` and `<!channel>`, optionally with a label (`<@U0123456789|jane>`, shown when the mention
+            is muted; Slack does not accept labels with spaces in user mentions), and plain handles (`@jane`,
+            `@oncall`, `@here`, `@channel`; ignored in code). Slack resolves the handles of users; handles of
+            user groups are translated to user group mentions before the alert is queued. `@everyone` never
+            notifies, in any form.
+
             Users may also be mentioned by email address: `<@jane@example.com>`, optionally with a label
             (`<@jane@example.com|Jane>`). Email mentions are translated to user mentions before the alert is
             queued; an email address without an active Slack user, or that cannot be looked up in time, is
             posted as plain text (its label, or else the address). At most 10 distinct email addresses are
-            looked up per alert. The same mentions in the same issue notify at most once an hour.
+            looked up per alert. Lookups never fail the alert.
+
+            Each mention notifies at most once an hour per issue; within that hour it is muted (shown, but
+            notifies no one).
         textWhenResolved:
           type: string
           description: The text when the issue is resolved or info. Truncated at 10000 characters.

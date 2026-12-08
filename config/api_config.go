@@ -205,10 +205,10 @@ type APIConfig struct {
 	RecipientResolverTimeoutMs int `json:"recipientResolverTimeoutMs" mapstructure:"recipientResolverTimeoutMs" yaml:"recipientResolverTimeoutMs"`
 
 	// MentionLookupTimeoutMs is the total time allowed for looking up the Slack users of the email mentions
-	// (<@jane@example.com>), and the user groups of the handles in escalation mentions (@oncall), in a request (or
-	// in an alert from a raw alert queue), in milliseconds. The lookups run in parallel, and are mostly served from
-	// the cache. Mentions that are not resolved in time are posted as plain text (email mentions in escalations are
-	// dropped), and the alert is accepted.
+	// (<@jane@example.com>), and the user groups of the handles (@oncall), in the alert texts and escalation
+	// mentions of a request (or of an alert from a raw alert queue), in milliseconds. The lookups run in parallel,
+	// and are mostly served from the cache. Email mentions that are not resolved in time are posted as plain text
+	// (and dropped from escalations), handles are kept as they are, and the alert is accepted.
 	//
 	// Default: 5000 (5 seconds). Valid range: 100–10,000 ms. Zero means the default.
 	MentionLookupTimeoutMs int `json:"mentionLookupTimeoutMs" mapstructure:"mentionLookupTimeoutMs" yaml:"mentionLookupTimeoutMs"`

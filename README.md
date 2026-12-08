@@ -101,7 +101,36 @@ Not every alert gets the same sense of urgency over time. A warning that has bee
 
 Each escalation rule can independently take one or more actions: **raise the severity** (promoting the issue to a higher urgency level and repositioning it in the channel), **add Slack mentions** (notifying on-call engineers or teams directly within the post), or **move the issue to a different channel** (routing it to a dedicated incident channel when it crosses a threshold). Multiple rules on the same alert create a stepped escalation ladder — a warning might notify a team lead after 30 minutes and page the whole team after two hours, without any external tooling.
 
-Muting an issue suppresses all further escalation, and escalation does not fire for resolved or archived issues. Repeated escalation mentions are also throttled to prevent the same people being notified twice within a short window.
+Muting an issue suppresses all further escalation, and escalation does not fire for resolved or archived issues. Escalation mentions follow the same [muting](#slack-mentions) as other mentions: each notifies at most once an hour per issue, except when the escalation raises the severity, which re-creates the post so that its mentions notify.
+
+### Slack Mentions
+
+Mentions notify people only in the alert `text` and in escalation `slackMentions`. In all other fields (header, author, host, footer, fields, fallback text, `textWhenResolved`, webhook status text) they are shown, but notify no one.
+
+Supported forms in `text`:
+
+| Target | Syntax |
+|---|---|
+| User | `<@U0123456789>`, or the user's handle: `@jane` |
+| User, by email address | `<@jane@example.com>` (optionally with a label: `<@jane@example.com\|Jane>`) |
+| User group | `<!subteam^S0123456789>`, or the group's handle: `@oncall` |
+| Channel members | `<!here>`, `<!channel>`, `@here`, `@channel` |
+
+- Plain handles are resolved by Slack (user handles) or translated by the API (user group handles, see below). Handles in code blocks and inline code are ignored, as in Slack.
+- Explicit mentions may have a label (`<@U0123456789|jane>`), which is shown when the mention is muted. Slack does not accept labels with spaces in user mentions: `<@U0123456789|Jane Doe>` is shown as text, and notifies no one.
+- `@everyone` never notifies, in any form: it is shown as bold `@everyone`.
+- Mentions are neutralised by replacing explicit mentions with bold text (their label, or else the name of the user or user group), and by inserting an invisible word joiner after the `@` of plain handles, which stops Slack from resolving them.
+
+Escalation `slackMentions` accept `<!here>`, `<!channel>`, `<@U…>`, `<!subteam^S…>` (no labels), `<@jane@example.com>` and `@handle`, at most 10 per escalation. The `types` package has helpers to build them (`types.UserMention`, `types.EmailMention`, `types.UserGroupMention`, `types.HandleMention`, `types.MentionHere`, `types.MentionChannel`).
+
+**Muting:** each mention notifies at most once an hour per issue. When an alert updates the issue within an hour of a mention notifying, that mention is muted, while new mentions in the same text still notify. Slack only notifies when a post is created, not when it is updated: an escalation to a higher severity re-creates the post, and its mentions always notify. Muted user and user group mentions are shown with the user's display name or the group's handle (`users.info` and `usergroups.list`, cached, at most 2 seconds per post; otherwise the ID).
+
+**Translation in the API:** email mentions and user group handles are translated by the API server, before the alert is queued, so email addresses are never stored:
+
+- Email mentions become user mentions (`users.lookupByEmail`). At most 10 distinct addresses are looked up per alert text. An unresolved address (no active Slack user, a Slack error, or the time limit) is posted as plain text (its label, or else the address) in the text, and dropped from escalations.
+- Plain handles in the text, and `@handle` escalation mentions, that match the handle of a user group become user group mentions (`usergroups.list`). Other handles are kept as they are.
+- All lookups in a request run in parallel, once per distinct address, never wait for Slack rate limits, and take at most `APIConfig.MentionLookupTimeoutMs` (`mentionLookupTimeoutMs`, default 5000, range 100–10000) in total. A failed lookup never fails the alert.
+- The results are counted in `email_mention_lookups_total{result}` and `group_mention_lookups_total{result}`.
 
 ### Interactive Webhooks (Actionable Buttons)
 
@@ -133,7 +162,7 @@ Failure reasons are user-friendly categories (e.g. timed out, receiving system u
 
 Receiving systems often take a while before they update the alert. A webhook can define an optional post-click state (`types.Webhook.AfterClick`), so everyone in the channel sees that the action is in progress, and duplicate clicks are avoided:
 
-- When the webhook is **delivered**, the post hides the clicked button, all webhook buttons, or the listed webhooks (`HideButtons`, `HideWebhookIDs`), and shows a status line below the buttons: the optional `StatusText`, the button, the user who clicked it and the time. Slack mentions in `StatusText` are removed.
+- When the webhook is **delivered**, the post hides the clicked button, all webhook buttons, or the listed webhooks (`HideButtons`, `HideWebhookIDs`), and shows a status line below the buttons: the optional `StatusText`, the button, the user who clicked it and the time. Slack mentions in `StatusText` notify no one.
 - **Any alert** for the issue clears the state and restores the normal post, even if the alert is otherwise unchanged or ignored (e.g. not newer, or the issue is already resolved).
 - An alert that clears a pending or shown state updates the post immediately, bypassing the [post update throttling](#post-update-throttling). Receiving systems often re-send the alert right after the click, so the user sees the result without delay.
 - If no alert arrives within `ResetAfterSeconds` (default 5 minutes, max 24 hours), the buttons are shown again with a note that no update was received.
@@ -178,7 +207,7 @@ Slack rate limits each API method separately. A 429 (rate limited) response is h
 | Group | Methods | On a 429 |
 |---|---|---|
 | Write | `chat.postMessage`, `chat.update`, `chat.delete` | The global rate limit gate is signalled. All channel managers pause before their next alert, command or issue processing run, until the `Retry-After` window (+2 seconds) has passed. The wait happens between runs, never while a channel lock is held |
-| Other | All other methods: lookups such as `conversations.info`, `conversations.members`, `users.info`, `usergroups.users.list` and `conversations.history`, and interactive replies such as `chat.postEphemeral`, `chat.responseURL` and `views.update` (`views.open` is never retried or backed off, since its trigger ID expires after 3 seconds) | Only the method itself backs off. Channel processing continues. Until the window has passed, calls to the method wait for it, or fail fast if it ends after the caller's deadline or the `maxRateLimitErrorWaitTimeSeconds` retry budget. Cached lookups serve the last known (stale) value instead |
+| Other | All other methods: lookups such as `conversations.info`, `conversations.members`, `users.info`, `users.lookupByEmail`, `usergroups.list`, `usergroups.users.list` and `conversations.history`, and interactive replies such as `chat.postEphemeral`, `chat.responseURL` and `views.update` (`views.open` is never retried or backed off, since its trigger ID expires after 3 seconds) | Only the method itself backs off. Channel processing continues. Until the window has passed, calls to the method wait for it, or fail fast if it ends after the caller's deadline or the `maxRateLimitErrorWaitTimeSeconds` retry budget. Cached lookups serve the last known (stale) value instead |
 
 The deadline of each rate limited method is stored in the cache store under `<cacheKeyPrefix>rate-limit-gate:<method>`. With a shared Redis cache store (`Server.WithCacheStore` and `Manager.WithCacheStore`) and the same `CacheKeyPrefix`, the API and all Manager instances share the backoffs, so a 429 seen by one instance backs off the method in all of them. Without a cache store, each instance uses an in-process store. The global gate is shared through Redis when the Manager uses a `RedisChannelLocker`.
 
@@ -188,6 +217,8 @@ Slack lookups are cached in the same cache store, and are shared the same way:
 |---|---|---|
 | Channel info (`conversations.info`) | `channelInfoCacheTtlSeconds` (default 300) + up to 20% jitter; `channelNotFoundCacheTtlSeconds` (default 60) for unknown channels | 24 hours |
 | User info (`users.info`) | 1–2 hours | 24 hours |
+| User by email (`users.lookupByEmail`, for email mentions) | 1–1.2 hours; 5 minutes for unknown addresses | 24 hours |
+| User group handles (`usergroups.list`, for user group handles) | 1–1.5 hours | 24 hours |
 | Channel members (`conversations.members`), user group members (`usergroups.users.list`) | 1–1.5 minutes | 1 hour |
 
 A stale value is only served while the method is backing off, when a call fails with a rate limit or transient error, or when the caller's context deadline passes (e.g. the 5 second channel name lookup timeout during a slow Slack response). It is not served when the context is cancelled. With a 5 minute channel info TTL, each channel causes about one `conversations.info` call per 5 minutes in total, well below Slack's limit for the method (about 50 per minute).
@@ -241,6 +272,7 @@ Slack Events ──────────────────────�
   - `GET /mappings/match?routeKey=<key>[&alertType=<type>]` returns the rule that alerts with the route key (and alert type) are routed by, with the same matching as alert routing: `{"routeKey", "alertType", "matched", "matchType", "pattern", "rule":{"name", "description", "owner", "alertType", "channel", "channelName"}}`. Other applications can use it to determine the owner of a route key. `matchType` is `equals`, `prefix`, `regex` or `matchAll` (a catch-all rule, so typically no explicit owner). `pattern` is the exact value, prefix or regular expression of the rule that matched, as listed in `GET /mappings` (the first one in the rule's list if several match; omitted for `matchAll`). No match is HTTP 200 with `matched: false`. `owner` is omitted when the rule has none (it never defaults to the rule name), and `channelName` when the Slack Manager is not in the channel. A missing or blank `routeKey` gets HTTP 400. Requires the `config:read` scope. Match results are cached (at most `config.MaxRouteMatchCacheSize` route key and alert type combinations, oldest evicted first)
 - Channel names in `slackChannelId` and in escalation `moveToChannel` are mapped to channel IDs (for channels the Slack Manager is a member of)
 - Per-channel rate limiting (see [Alert Rate Limiting](#alert-rate-limiting))
+- Translates email mentions and user group handles to Slack mentions (see [Slack Mentions](#slack-mentions))
 - Optional authentication and authorization with API keys or a custom authenticator (see [Authentication](#authentication))
 - Optional routing of alerts to single users, as direct messages, with a pluggable recipient resolver (see [Alert Routing to Single Users](#alert-routing-to-single-users))
 - Validates and enqueues alerts for the manager to process

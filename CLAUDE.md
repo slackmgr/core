@@ -194,6 +194,13 @@ manager.Run(ctx)
 - Events built from an alert or issue carry `Client` = `EffectiveClient()` of the alert (for issues, `LastAlert`). Build them with the `models` constructors (or `restapi.alertInsightsEvent` for intake events) so this is never missed.
 - Event types, reasons and value keys live in `github.com/slackmgr/types` (`InsightsEvent*`, `InsightsReason*`, `InsightsValue*`); add new ones there first.
 
+## Slack Mentions
+
+- Rules and user-facing docs: README "Slack Mentions", `types.Alert.Text` doc comment and the `text`/`slackMentions` descriptions in `restapi/openapi.yaml`. Keep all three in sync.
+- API translation (email mentions, user group handles) runs at intake: `restapi/mentions.go`, `email_mentions.go`, `group_mentions.go`. It must never fail the alert and never wait for rate limits (`*NoWait` client methods).
+- Neutralising, per-mention muting and muted mention markers: `internal/models/slack_mentions.go`. Muted markers are replaced with names when posting: `manager/internal/slack/muted_mentions.go` (after the post fingerprint is computed).
+- Never log personal data from user lookups (`users.info`, `users.lookupByEmail`) or email addresses.
+
 ## Concurrency Patterns
 
 - `golang.org/x/sync/errgroup` for goroutine management
