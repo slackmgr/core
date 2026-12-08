@@ -622,46 +622,14 @@ func (c *SlackAPIClient) GetUserInfo(ctx context.Context, userID string) (*slack
 // including disabled groups. Results are cached for 1-1.5 hours, and a stale value is served for up to
 // [userInfoMaxStale] while the method is rate limited.
 func (c *SlackAPIClient) ListUserGroupHandles(ctx context.Context) (map[string]string, error) {
-	if err := c.checkConnected(); err != nil {
-		return nil, err
-	}
+	return c.listUserGroupHandles(ctx, false)
+}
 
-	action := "usergroups.list"
-
-	policy := lookupPolicy{
-		action:   action,
-		key:      "ListUserGroupHandles",
-		ttl:      time.Hour,
-		jitter:   30 * time.Minute,
-		maxStale: userInfoMaxStale,
-	}
-
-	fetch := func(ctx context.Context, failFast bool) (map[string]string, bool, error) {
-		f := func(ctx context.Context) ([]slack.UserGroup, any, error) {
-			val, err := c.api.GetUserGroupsContext(ctx, slack.GetUserGroupsOptionIncludeDisabled(true))
-			return val, nil, err
-		}
-
-		groups, _, err := callAPIWithPolicy(ctx, c, c.logger, action, callPolicy{failFast: failFast}, f)
-		if err != nil {
-			return nil, false, err
-		}
-
-		handles := make(map[string]string, len(groups))
-
-		for _, g := range groups {
-			handles[g.ID] = g.Handle
-		}
-
-		return handles, false, nil
-	}
-
-	handles, _, err := cachedLookup(ctx, c, c.logger, policy, fetch)
-	if err != nil {
-		return nil, err
-	}
-
-	return handles, nil
+// ListUserGroupHandlesNoWait is like [SlackAPIClient.ListUserGroupHandles], but never waits for Slack rate limits:
+// it fails at once if usergroups.list is backing off after a rate limit error, and does not retry a rate limited
+// call.
+func (c *SlackAPIClient) ListUserGroupHandlesNoWait(ctx context.Context) (map[string]string, error) {
+	return c.listUserGroupHandles(ctx, true)
 }
 
 // ListUserGroupMembers returns the user IDs in a Slack user group (usergroups.users.list). Results are cached for
@@ -994,4 +962,49 @@ func sleep(ctx context.Context, t time.Duration) error {
 	case <-time.After(t):
 		return nil
 	}
+}
+
+// listUserGroupHandles implements [SlackAPIClient.ListUserGroupHandles] and
+// [SlackAPIClient.ListUserGroupHandlesNoWait].
+func (c *SlackAPIClient) listUserGroupHandles(ctx context.Context, noWait bool) (map[string]string, error) {
+	if err := c.checkConnected(); err != nil {
+		return nil, err
+	}
+
+	action := "usergroups.list"
+
+	policy := lookupPolicy{
+		action:   action,
+		key:      "ListUserGroupHandles",
+		ttl:      time.Hour,
+		jitter:   30 * time.Minute,
+		maxStale: userInfoMaxStale,
+	}
+
+	fetch := func(ctx context.Context, failFast bool) (map[string]string, bool, error) {
+		f := func(ctx context.Context) ([]slack.UserGroup, any, error) {
+			val, err := c.api.GetUserGroupsContext(ctx, slack.GetUserGroupsOptionIncludeDisabled(true))
+			return val, nil, err
+		}
+
+		groups, _, err := callAPIWithPolicy(ctx, c, c.logger, action, callPolicy{failFast: failFast || noWait}, f)
+		if err != nil {
+			return nil, false, err
+		}
+
+		handles := make(map[string]string, len(groups))
+
+		for _, g := range groups {
+			handles[g.ID] = g.Handle
+		}
+
+		return handles, false, nil
+	}
+
+	handles, _, err := cachedLookup(ctx, c, c.logger, policy, fetch)
+	if err != nil {
+		return nil, err
+	}
+
+	return handles, nil
 }

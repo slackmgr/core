@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/types"
@@ -43,34 +44,6 @@ func (s *Server) registerEmailMentionMetrics() {
 
 	for _, result := range []string{emailMentionResultResolved, emailMentionResultNotFound, emailMentionResultError, emailMentionResultTimeout, emailMentionResultOverLimit} {
 		s.metrics.CounterAdd(emailMentionLookupsTotalMetric, 0, result)
-	}
-}
-
-// resolveEmailMentions translates the email mentions (<@jane@example.com>) in the text and escalation mentions of
-// the alerts to Slack user mentions (<@U123>). It never fails: an email mention that cannot be resolved (no such
-// user, a Slack error, a rate limit, or the time limit) is posted as plain text in the alert text (its label, or
-// else the email address), and is dropped from escalation mentions.
-//
-// All distinct email addresses are looked up once, in parallel, within APIConfig.EmailMentionLookupTimeoutMs in
-// total. Lookups never wait for Slack rate limits. At most maxEmailMentionsPerAlert distinct addresses in the text
-// of each alert are looked up.
-func (s *Server) resolveEmailMentions(ctx context.Context, alerts ...*types.Alert) {
-	emails, overLimit := collectEmailMentions(alerts)
-
-	if overLimit > 0 {
-		s.metrics.CounterAdd(emailMentionLookupsTotalMetric, float64(overLimit), emailMentionResultOverLimit)
-	}
-
-	var userIDs map[string]string
-
-	if len(emails) > 0 && s.slackClient != nil {
-		userIDs = s.lookupEmailMentions(ctx, emails)
-	}
-
-	// Rewrite even if nothing was looked up: email mentions over the limit, or with too long addresses, are
-	// still replaced with plain text.
-	for _, alert := range alerts {
-		rewriteEmailMentions(alert, userIDs)
 	}
 }
 
@@ -146,14 +119,11 @@ func escalationEmailMention(mention string) (string, bool) {
 	return strings.ToLower(types.SlackEmailMentionRegex.FindStringSubmatch(mention)[1]), true
 }
 
-// lookupEmailMentions looks up the Slack user IDs of the email addresses, in parallel, within the configured time
-// limit. Addresses that are not resolved are missing from the returned map. The results are counted in
-// emailMentionLookupsTotalMetric, and failures are logged (without the addresses).
-func (s *Server) lookupEmailMentions(ctx context.Context, emails []string) map[string]string {
-	timeout := s.cfg.EmailMentionLookupTimeout()
-	lookupCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
+// lookupEmailMentions looks up the Slack user IDs of the email addresses, in parallel, until lookupCtx (a child of
+// the request context ctx with the given timeout) is done. Addresses that are not resolved are missing from the
+// returned map. The results are counted in emailMentionLookupsTotalMetric, and failures are logged (without the
+// addresses).
+func (s *Server) lookupEmailMentions(ctx, lookupCtx context.Context, timeout time.Duration, emails []string) map[string]string {
 	var (
 		mu       sync.Mutex
 		userIDs  = make(map[string]string, len(emails))

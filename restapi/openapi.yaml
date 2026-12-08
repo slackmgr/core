@@ -1174,13 +1174,15 @@ components:
           type: [array, 'null']
           maxItems: 10
           description: |
-            Mentions added to the Slack post, e.g. `<!here>`, `<@U0123456789>` or `<@jane@example.com>`.
-            Email mentions (email address at most 254 characters) are translated to user mentions, and
-            dropped if they cannot be resolved (see `text`).
+            Mentions added to the Slack post, e.g. `<!here>`, `<@U0123456789>`, `<!subteam^S0123456789>`,
+            `<@jane@example.com>` or `@oncall`. Email mentions (email address at most 254 characters) are
+            translated to user mentions, and dropped if they cannot be resolved (see `text`). Handles (at most
+            80 characters) are translated to user group mentions when a user group has the handle, and are
+            otherwise posted as they are (Slack resolves the handles of users).
           items:
             type: string
             maxLength: 257
-            pattern: '^((<!here>)|(<!channel>)|(<@[^>\s]{1,20}>)|(<@[^@<>|\s]+@[^@<>|\s]+\.[^@<>|\s]+>))$'
+            pattern: '^((<!here>)|(<!channel>)|(<@[^>\s]{1,20}>)|(<!subteam\^[A-Z0-9]{1,20}>)|(<@[^@<>|\s]+@[^@<>|\s]+\.[^@<>|\s]+>)|(@[A-Za-z0-9]([A-Za-z0-9._-]{0,78}[A-Za-z0-9_-])?))$'
         moveToChannel:
           type: string
           pattern: '^([0-9a-zA-Z_-]{1,80})?$'

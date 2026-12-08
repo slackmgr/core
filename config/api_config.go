@@ -81,17 +81,17 @@ const (
 	DefaultRecipientResolverTimeoutMs = 5_000
 )
 
-// Validation constants for the email mention lookup timeout.
+// Validation constants for the mention lookup timeout.
 const (
-	// MinEmailMentionLookupTimeoutMs is the minimum email mention lookup timeout, in milliseconds.
-	MinEmailMentionLookupTimeoutMs = 100
+	// MinMentionLookupTimeoutMs is the minimum mention lookup timeout, in milliseconds.
+	MinMentionLookupTimeoutMs = 100
 
-	// MaxEmailMentionLookupTimeoutMs is the maximum email mention lookup timeout, in milliseconds. It is well below
+	// MaxMentionLookupTimeoutMs is the maximum mention lookup timeout, in milliseconds. It is well below
 	// the 30 second request handler timeout.
-	MaxEmailMentionLookupTimeoutMs = 10_000
+	MaxMentionLookupTimeoutMs = 10_000
 
-	// DefaultEmailMentionLookupTimeoutMs is the default email mention lookup timeout, in milliseconds.
-	DefaultEmailMentionLookupTimeoutMs = 5_000
+	// DefaultMentionLookupTimeoutMs is the default mention lookup timeout, in milliseconds.
+	DefaultMentionLookupTimeoutMs = 5_000
 )
 
 // Validation constants for RateLimitConfig fields.
@@ -204,13 +204,14 @@ type APIConfig struct {
 	// Default: 5000 (5 seconds). Valid range: 100–10,000 ms. Zero means the default.
 	RecipientResolverTimeoutMs int `json:"recipientResolverTimeoutMs" mapstructure:"recipientResolverTimeoutMs" yaml:"recipientResolverTimeoutMs"`
 
-	// EmailMentionLookupTimeoutMs is the total time allowed for looking up the Slack users of the email mentions
-	// (<@jane@example.com>) in a request (or in an alert from a raw alert queue), in milliseconds. The lookups run
-	// in parallel, and are mostly served from the cache. Email mentions that are not resolved in time are posted
-	// as plain text, and the alert is accepted.
+	// MentionLookupTimeoutMs is the total time allowed for looking up the Slack users of the email mentions
+	// (<@jane@example.com>), and the user groups of the handles in escalation mentions (@oncall), in a request (or
+	// in an alert from a raw alert queue), in milliseconds. The lookups run in parallel, and are mostly served from
+	// the cache. Mentions that are not resolved in time are posted as plain text (email mentions in escalations are
+	// dropped), and the alert is accepted.
 	//
 	// Default: 5000 (5 seconds). Valid range: 100–10,000 ms. Zero means the default.
-	EmailMentionLookupTimeoutMs int `json:"emailMentionLookupTimeoutMs" mapstructure:"emailMentionLookupTimeoutMs" yaml:"emailMentionLookupTimeoutMs"`
+	MentionLookupTimeoutMs int `json:"mentionLookupTimeoutMs" mapstructure:"mentionLookupTimeoutMs" yaml:"mentionLookupTimeoutMs"`
 
 	// Insights controls recording of alert intake insights events (queued, filtered and rejected alerts).
 	// They are only recorded when the host sets an insights sink with Server.WithInsightsSink.
@@ -317,18 +318,18 @@ func NewDefaultAPIConfig() *APIConfig {
 		SlackClient:                       NewDefaultSlackClientConfig(),
 		ChannelInfoRefreshIntervalSeconds: DefaultChannelInfoRefreshIntervalSeconds,
 		RecipientResolverTimeoutMs:        DefaultRecipientResolverTimeoutMs,
-		EmailMentionLookupTimeoutMs:       DefaultEmailMentionLookupTimeoutMs,
+		MentionLookupTimeoutMs:            DefaultMentionLookupTimeoutMs,
 	}
 }
 
-// EmailMentionLookupTimeout returns the effective email mention lookup timeout, i.e.
-// [APIConfig.EmailMentionLookupTimeoutMs], or [DefaultEmailMentionLookupTimeoutMs] if it is not set.
-func (c *APIConfig) EmailMentionLookupTimeout() time.Duration {
-	if c.EmailMentionLookupTimeoutMs <= 0 {
-		return DefaultEmailMentionLookupTimeoutMs * time.Millisecond
+// MentionLookupTimeout returns the effective mention lookup timeout, i.e.
+// [APIConfig.MentionLookupTimeoutMs], or [DefaultMentionLookupTimeoutMs] if it is not set.
+func (c *APIConfig) MentionLookupTimeout() time.Duration {
+	if c.MentionLookupTimeoutMs <= 0 {
+		return DefaultMentionLookupTimeoutMs * time.Millisecond
 	}
 
-	return time.Duration(c.EmailMentionLookupTimeoutMs) * time.Millisecond
+	return time.Duration(c.MentionLookupTimeoutMs) * time.Millisecond
 }
 
 // RecipientResolverTimeout returns the effective recipient resolver timeout, i.e.
@@ -366,7 +367,7 @@ func (c *APIConfig) ChannelInfoRefreshInterval() time.Duration {
 //   - ChannelInfoRefreshIntervalSeconds: zero (default) or between 10 and 3600 seconds, and not longer than the
 //     effective SlackClient channel info cache TTL
 //   - RecipientResolverTimeoutMs: zero (default) or between 100 and 10,000 ms
-//   - EmailMentionLookupTimeoutMs: zero (default) or between 100 and 10,000 ms
+//   - MentionLookupTimeoutMs: zero (default) or between 100 and 10,000 ms
 //   - Insights: if non-nil, defaults are applied to unset fields and it must pass its own validation
 //   - Auth: if non-nil, it must pass its own validation
 //   - RootRedirectURL: if non-empty, a path starting with a single '/' (other than "/" itself), or an
@@ -420,8 +421,8 @@ func (c *APIConfig) Validate() error {
 		return fmt.Errorf("recipient resolver timeout must be between %d ms and %d ms", MinRecipientResolverTimeoutMs, MaxRecipientResolverTimeoutMs)
 	}
 
-	if c.EmailMentionLookupTimeoutMs != 0 && (c.EmailMentionLookupTimeoutMs < MinEmailMentionLookupTimeoutMs || c.EmailMentionLookupTimeoutMs > MaxEmailMentionLookupTimeoutMs) {
-		return fmt.Errorf("email mention lookup timeout must be between %d ms and %d ms", MinEmailMentionLookupTimeoutMs, MaxEmailMentionLookupTimeoutMs)
+	if c.MentionLookupTimeoutMs != 0 && (c.MentionLookupTimeoutMs < MinMentionLookupTimeoutMs || c.MentionLookupTimeoutMs > MaxMentionLookupTimeoutMs) {
+		return fmt.Errorf("mention lookup timeout must be between %d ms and %d ms", MinMentionLookupTimeoutMs, MaxMentionLookupTimeoutMs)
 	}
 
 	if c.Insights != nil {

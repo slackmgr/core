@@ -23,8 +23,13 @@ import (
 type emailLookupFake struct {
 	mockSlackClient
 
-	mu    sync.Mutex
-	calls []string
+	groups     map[string]string
+	groupsErr  error
+	groupsSlow bool
+
+	mu         sync.Mutex
+	calls      []string
+	groupCalls int
 }
 
 func (f *emailLookupFake) LookupUserIDByEmailNoWait(ctx context.Context, email string) (string, error) {
@@ -53,6 +58,19 @@ func (f *emailLookupFake) LookupUserIDByEmailNoWait(ctx context.Context, email s
 	return "", internal.ErrUserNotFound
 }
 
+func (f *emailLookupFake) ListUserGroupHandlesNoWait(ctx context.Context) (map[string]string, error) {
+	f.mu.Lock()
+	f.groupCalls++
+	f.mu.Unlock()
+
+	if f.groupsSlow {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	return f.groups, f.groupsErr
+}
+
 func (f *emailLookupFake) lookups() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -67,6 +85,7 @@ func newEmailMentionTestServer(t *testing.T) (*channelAuthTestServer, *emailLook
 	fake := &emailLookupFake{}
 	ts.slackClient = fake
 	ts.registerEmailMentionMetrics()
+	ts.registerGroupMentionMetrics()
 
 	return ts, fake
 }
@@ -141,7 +160,7 @@ func TestResolveEmailMentions_Text(t *testing.T) {
 			ts, fake := newEmailMentionTestServer(t)
 			alert := &types.Alert{Text: tt.text}
 
-			ts.resolveEmailMentions(t.Context(), alert)
+			ts.resolveMentions(t.Context(), alert)
 
 			assert.Equal(t, tt.want, alert.Text)
 
@@ -181,7 +200,7 @@ func TestResolveEmailMentions_LimitPerAlert(t *testing.T) {
 	want = append(want, "<@UNA>")
 
 	alert := &types.Alert{Text: strings.Join(text, " ")}
-	ts.resolveEmailMentions(t.Context(), alert)
+	ts.resolveMentions(t.Context(), alert)
 
 	assert.Equal(t, strings.Join(want, " "), alert.Text)
 	assert.Len(t, fake.lookups(), maxEmailMentionsPerAlert)
@@ -202,7 +221,7 @@ func TestResolveEmailMentions_Escalation(t *testing.T) {
 		},
 	}
 
-	ts.resolveEmailMentions(t.Context(), alert)
+	ts.resolveMentions(t.Context(), alert)
 
 	assert.Equal(t, "<@U1>", alert.Text)
 	assert.Equal(t, []string{"<!here>", "<@U1>", "<@U9>"}, alert.Escalation[1].SlackMentions, "unresolved email mentions are dropped")
@@ -218,7 +237,7 @@ func TestResolveEmailMentions_AcrossAlerts(t *testing.T) {
 	a1 := &types.Alert{Text: "<@jane@example.com>"}
 	a2 := &types.Alert{Text: "<@jane@example.com> <@john@example.com>"}
 
-	ts.resolveEmailMentions(t.Context(), a1, a2)
+	ts.resolveMentions(t.Context(), a1, a2)
 
 	assert.Equal(t, "<@U1>", a1.Text)
 	assert.Equal(t, "<@U1> <@U2>", a2.Text)
@@ -229,12 +248,12 @@ func TestResolveEmailMentions_Timeout(t *testing.T) {
 	t.Parallel()
 
 	ts, _ := newEmailMentionTestServer(t)
-	ts.cfg.EmailMentionLookupTimeoutMs = 100
+	ts.cfg.MentionLookupTimeoutMs = 100
 
 	alert := &types.Alert{Text: "<@slow@example.com> <@jane@example.com>"}
 
 	started := time.Now()
-	ts.resolveEmailMentions(t.Context(), alert)
+	ts.resolveMentions(t.Context(), alert)
 
 	assert.Less(t, time.Since(started), time.Second, "the lookups are bounded by the time limit")
 	assert.Equal(t, "slow@example.com <@U1>", alert.Text)
@@ -248,7 +267,7 @@ func TestResolveEmailMentions_NoMentions(t *testing.T) {
 	ts, fake := newEmailMentionTestServer(t)
 
 	alert := &types.Alert{Text: "no mentions <@U1>", Escalation: []*types.Escalation{{SlackMentions: []string{"<!here>"}}}}
-	ts.resolveEmailMentions(t.Context(), alert)
+	ts.resolveMentions(t.Context(), alert)
 
 	assert.Equal(t, "no mentions <@U1>", alert.Text)
 	assert.Equal(t, []string{"<!here>"}, alert.Escalation[0].SlackMentions)
@@ -262,7 +281,7 @@ func TestResolveEmailMentions_NoSlackClient(t *testing.T) {
 	ts.slackClient = nil
 
 	alert := &types.Alert{Text: "<@jane@example.com>"}
-	ts.resolveEmailMentions(t.Context(), alert)
+	ts.resolveMentions(t.Context(), alert)
 
 	assert.Equal(t, "jane@example.com", alert.Text)
 }

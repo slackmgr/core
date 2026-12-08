@@ -457,9 +457,30 @@ func TestOpenAPISpec_AlertRequests(t *testing.T) {
 			valid: false,
 		},
 		{
+			name: "escalation with user group mention and handles",
+			body: clientAlert(func(a *types.Alert) {
+				a.Escalation = []*types.Escalation{{Severity: types.AlertError, DelaySeconds: 60, SlackMentions: []string{"<!subteam^S0123ABCDEF>", "@oncall", "@here"}}}
+			}),
+			valid: true,
+		},
+		{
+			name: "escalation with too long handle",
+			body: clientAlert(func(a *types.Alert) {
+				a.Escalation = []*types.Escalation{{Severity: types.AlertError, DelaySeconds: 60, SlackMentions: []string{"@" + strings.Repeat("a", types.MaxMentionHandleLength+1)}}}
+			}),
+			valid: false,
+		},
+		{
+			name: "escalation with labelled user group mention",
+			body: clientAlert(func(a *types.Alert) {
+				a.Escalation = []*types.Escalation{{Severity: types.AlertError, DelaySeconds: 60, SlackMentions: []string{"<!subteam^S1|@oncall>"}}}
+			}),
+			valid: false,
+		},
+		{
 			name: "escalation with invalid mention",
 			body: clientAlert(func(a *types.Alert) {
-				a.Escalation = []*types.Escalation{{Severity: types.AlertError, DelaySeconds: 60, SlackMentions: []string{"@here"}}}
+				a.Escalation = []*types.Escalation{{Severity: types.AlertError, DelaySeconds: 60, SlackMentions: []string{"@on call"}}}
 			}),
 			valid: false,
 		},

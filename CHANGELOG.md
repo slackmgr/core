@@ -8,9 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Email mentions: `<@jane@example.com>` (optionally `<@jane@example.com|Jane>`) in the alert text, and `<@jane@example.com>` in escalation `slackMentions`, are translated to Slack user mentions by the API server before the alert is queued. All distinct addresses in a request are looked up once, in parallel, without waiting for Slack rate limits, within `APIConfig.EmailMentionLookupTimeoutMs` (default 5000, 100–10,000) in total. At most 10 distinct addresses are looked up per alert text. Unresolved email mentions never fail the alert: they are posted as plain text (label, or else the address), and dropped from escalations. Requires `github.com/slackmgr/types` with `IsSlackEmailMention`
+- Email mentions: `<@jane@example.com>` (optionally `<@jane@example.com|Jane>`) in the alert text, and `<@jane@example.com>` in escalation `slackMentions`, are translated to Slack user mentions by the API server before the alert is queued. All distinct addresses in a request are looked up once, in parallel, without waiting for Slack rate limits, within `APIConfig.MentionLookupTimeoutMs` (default 5000, 100–10,000) in total. At most 10 distinct addresses are looked up per alert text. Unresolved email mentions never fail the alert: they are posted as plain text (label, or else the address), and dropped from escalations.
+- User group mentions in escalations: `slackMentions` accepts `<!subteam^S0123456789>`, and handles (`@oncall`), which the API translates to user group mentions when a user group has the handle (using the new cached `usergroups.list` lookup, within the same `APIConfig.MentionLookupTimeoutMs`). Other handles, and handles that cannot be looked up, are posted as they are, so Slack resolves the handles of users. Requires `github.com/slackmgr/types` with `SlackHandleMentionRegex`
+- Metric `group_mention_lookups_total{result}` (`resolved`, `not_found`, `error`, `timeout`), with a new dashboard panel "Group Mention Lookups by Result" in the Alert intake row
 - Metric `email_mention_lookups_total{result}` (`resolved`, `not_found`, `error`, `timeout`, `over_limit`), with a new dashboard panel "Email Mention Lookups by Result" in the Alert intake row
-- `restapi.SlackClient.LookupUserIDByEmailNoWait`
+- `restapi.SlackClient.LookupUserIDByEmailNoWait` and `restapi.SlackClient.ListUserGroupHandlesNoWait`
 - Mention rules in the `text` and `slackMentions` descriptions of the OpenAPI spec
 
 ### Changed
