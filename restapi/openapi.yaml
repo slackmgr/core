@@ -1013,6 +1013,14 @@ components:
           description: |
             The text (body) of the alert, in Slack markdown. Truncated at 10000 characters. `:status:` is
             replaced with the emoji for the issue severity.
+
+            Mentions notify only in this field, and only with Slack's syntax: `<@U0123456789>` (user),
+            `<!subteam^S0123456789>` (user group), `<!here>` or `<!channel>`. `<!everyone>` is not allowed.
+            Users may also be mentioned by email address: `<@jane@example.com>`, optionally with a label
+            (`<@jane@example.com|Jane>`). Email mentions are translated to user mentions before the alert is
+            queued; an email address without an active Slack user, or that cannot be looked up in time, is
+            posted as plain text (its label, or else the address). At most 10 distinct email addresses are
+            looked up per alert. The same mentions in the same issue notify at most once an hour.
         textWhenResolved:
           type: string
           description: The text when the issue is resolved or info. Truncated at 10000 characters.
@@ -1165,10 +1173,14 @@ components:
         slackMentions:
           type: [array, 'null']
           maxItems: 10
-          description: Mentions added to the Slack post, e.g. `<!here>` or `<@U0123456789>`.
+          description: |
+            Mentions added to the Slack post, e.g. `<!here>`, `<@U0123456789>` or `<@jane@example.com>`.
+            Email mentions (email address at most 254 characters) are translated to user mentions, and
+            dropped if they cannot be resolved (see `text`).
           items:
             type: string
-            pattern: '^((<!here>)|(<!channel>)|(<@[^>\s]{1,20}>))$'
+            maxLength: 257
+            pattern: '^((<!here>)|(<!channel>)|(<@[^>\s]{1,20}>)|(<@[^@<>|\s]+@[^@<>|\s]+\.[^@<>|\s]+>))$'
         moveToChannel:
           type: string
           pattern: '^([0-9a-zA-Z_-]{1,80})?$'

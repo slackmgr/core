@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Email mentions: `<@jane@example.com>` (optionally `<@jane@example.com|Jane>`) in the alert text, and `<@jane@example.com>` in escalation `slackMentions`, are translated to Slack user mentions by the API server before the alert is queued. All distinct addresses in a request are looked up once, in parallel, without waiting for Slack rate limits, within `APIConfig.EmailMentionLookupTimeoutMs` (default 5000, 100–10,000) in total. At most 10 distinct addresses are looked up per alert text. Unresolved email mentions never fail the alert: they are posted as plain text (label, or else the address), and dropped from escalations. Requires `github.com/slackmgr/types` with `IsSlackEmailMention`
+- Metric `email_mention_lookups_total{result}` (`resolved`, `not_found`, `error`, `timeout`, `over_limit`), with a new dashboard panel "Email Mention Lookups by Result" in the Alert intake row
+- `restapi.SlackClient.LookupUserIDByEmailNoWait`
+- Mention rules in the `text` and `slackMentions` descriptions of the OpenAPI spec
+
 ### Fixed
 - `<!everyone>` with a label (e.g. `<!everyone|everyone>`) was not blocked, and was posted as a live mention in the alert text
 - Mentions with a label containing spaces (e.g. `<@U123|Jane Doe>`, `<!here|on call>`) were not removed from header, footer, author, host, fields, fallback text, resolved text and webhook status text, and were never muted in the alert text

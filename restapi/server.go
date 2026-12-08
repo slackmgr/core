@@ -61,13 +61,15 @@ type FifoQueueProducer interface {
 
 // SlackClient is the Slack API subset required by the [Server] for channel
 // validation (membership checks, user counts), for listing managed channels, and for
-// routing alerts to single users (see [Server.WithRecipientResolver]).
+// routing alerts to single users (see [Server.WithRecipientResolver]), and for translating email mentions to user
+// mentions.
 type SlackClient interface {
 	GetChannelInfo(ctx context.Context, channelID string) (*slack.Channel, error)
 	GetUserIDsInChannel(ctx context.Context, channelID string) (map[string]struct{}, error)
 	BotIsInChannel(ctx context.Context, channelID string) (bool, error)
 	ListBotChannels(ctx context.Context) ([]*internal.ChannelSummary, error)
 	LookupUserIDByEmail(ctx context.Context, email string) (string, error)
+	LookupUserIDByEmailNoWait(ctx context.Context, email string) (string, error)
 	OpenDirectMessage(ctx context.Context, userID string) (string, error)
 }
 
@@ -307,6 +309,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.registerAlertIntakeMetrics()
 	s.registerAuthMetrics()
 	s.registerRecipientMetrics()
+	s.registerEmailMentionMetrics()
 	s.logAuthState()
 
 	engine := s.newEngine() //nolint:contextcheck // Request handlers (including the auth middleware) use the request context.

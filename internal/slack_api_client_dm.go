@@ -51,6 +51,17 @@ var ErrDirectMessageUnavailable = errors.New("direct message to slack user is un
 // Results are cached for an hour, and not found results for 5 minutes. A missing or deactivated user is returned as
 // [ErrUserNotFound]. The email address is not logged, and is hashed in the cache key.
 func (c *SlackAPIClient) LookupUserIDByEmail(ctx context.Context, email string) (string, error) {
+	return c.lookupUserIDByEmail(ctx, email, false)
+}
+
+// LookupUserIDByEmailNoWait is like [SlackAPIClient.LookupUserIDByEmail], but never waits for Slack rate limits:
+// it fails at once if users.lookupByEmail is backing off after a rate limit error, and does not retry a rate
+// limited call. Use it where a missing answer is better than a slow one.
+func (c *SlackAPIClient) LookupUserIDByEmailNoWait(ctx context.Context, email string) (string, error) {
+	return c.lookupUserIDByEmail(ctx, email, true)
+}
+
+func (c *SlackAPIClient) lookupUserIDByEmail(ctx context.Context, email string, noWait bool) (string, error) {
 	if err := c.checkConnected(); err != nil {
 		return "", err
 	}
@@ -78,7 +89,7 @@ func (c *SlackAPIClient) LookupUserIDByEmail(ctx context.Context, email string) 
 			return val, nil, err
 		}
 
-		callPolicy := callPolicy{expectedErrors: []string{SlackErrUsersNotFound}, failFast: failFast}
+		callPolicy := callPolicy{expectedErrors: []string{SlackErrUsersNotFound}, failFast: failFast || noWait}
 
 		user, _, err := callAPIWithPolicy(ctx, c, c.logger, action, callPolicy, f)
 		if err != nil {

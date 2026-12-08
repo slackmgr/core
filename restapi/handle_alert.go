@@ -237,6 +237,15 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 		}
 	}
 
+	// Translate email mentions to user mentions. This never fails, and takes at most the configured time limit.
+	accepted := make([]*types.Alert, 0, len(alerts))
+
+	for _, channelAlerts := range alertsByChannel {
+		accepted = append(accepted, channelAlerts...)
+	}
+
+	s.resolveEmailMentions(c.Request.Context(), accepted...)
+
 	for _, channelAlerts := range alertsByChannel {
 		for _, alert := range channelAlerts {
 			if err := s.queueAlert(c.Request.Context(), alert); err != nil {
@@ -314,6 +323,9 @@ func (s *Server) processQueuedAlert(ctx context.Context, alert *types.Alert) err
 			return newNonRetryableProcessingError("failed to encrypt webhook payload: %w", err).withReason(rejectReasonEncryptionFailed)
 		}
 	}
+
+	// Translate email mentions to user mentions. This never fails, and takes at most the configured time limit.
+	s.resolveEmailMentions(ctx, alert)
 
 	// Queue the alert for processing.
 	// Errors here are retryable, as they may indicate transient queuing issues.

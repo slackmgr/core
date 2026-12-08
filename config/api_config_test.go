@@ -612,3 +612,53 @@ func TestAPIConfig_RecipientResolverTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestAPIConfig_EmailMentionLookupTimeout(t *testing.T) {
+	t.Parallel()
+
+	t.Run("default", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := config.NewDefaultAPIConfig()
+		assert.Equal(t, config.DefaultEmailMentionLookupTimeoutMs, cfg.EmailMentionLookupTimeoutMs)
+		assert.Equal(t, 5*time.Second, cfg.EmailMentionLookupTimeout())
+		assert.Equal(t, 5*time.Second, (&config.APIConfig{}).EmailMentionLookupTimeout(), "unset means default")
+	})
+
+	t.Run("custom", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := &config.APIConfig{EmailMentionLookupTimeoutMs: 250}
+		assert.Equal(t, 250*time.Millisecond, cfg.EmailMentionLookupTimeout())
+	})
+
+	tests := []struct {
+		name          string
+		timeoutMs     int
+		wantErrSubstr string
+	}{
+		{name: "zero means default", timeoutMs: 0},
+		{name: "at lower bound", timeoutMs: config.MinEmailMentionLookupTimeoutMs},
+		{name: "at upper bound", timeoutMs: config.MaxEmailMentionLookupTimeoutMs},
+		{name: "below minimum", timeoutMs: config.MinEmailMentionLookupTimeoutMs - 1, wantErrSubstr: "email mention lookup timeout must be between"},
+		{name: "above maximum", timeoutMs: config.MaxEmailMentionLookupTimeoutMs + 1, wantErrSubstr: "email mention lookup timeout must be between"},
+		{name: "negative", timeoutMs: -1, wantErrSubstr: "email mention lookup timeout must be between"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := validAPIConfig()
+			cfg.EmailMentionLookupTimeoutMs = tc.timeoutMs
+
+			err := cfg.Validate()
+
+			if tc.wantErrSubstr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErrSubstr)
+			}
+		})
+	}
+}

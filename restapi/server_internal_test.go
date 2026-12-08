@@ -113,6 +113,11 @@ func (m *mockSlackClient) LookupUserIDByEmail(ctx context.Context, email string)
 	return args.String(0), args.Error(1)
 }
 
+func (m *mockSlackClient) LookupUserIDByEmailNoWait(ctx context.Context, email string) (string, error) {
+	args := m.Called(ctx, email)
+	return args.String(0), args.Error(1)
+}
+
 func (m *mockSlackClient) OpenDirectMessage(ctx context.Context, userID string) (string, error) {
 	args := m.Called(ctx, userID)
 	return args.String(0), args.Error(1)

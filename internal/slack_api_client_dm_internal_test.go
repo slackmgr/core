@@ -98,6 +98,39 @@ func TestLookupUserIDByEmail(t *testing.T) {
 	})
 }
 
+func TestLookupUserIDByEmailNoWait(t *testing.T) {
+	t.Parallel()
+
+	t.Run("found", func(t *testing.T) {
+		t.Parallel()
+
+		c := newTestSlackAPIClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, map[string]any{"ok": true, "user": map[string]any{"id": "U123"}})
+		})
+
+		userID, err := c.LookupUserIDByEmailNoWait(t.Context(), "someone@example.com")
+		require.NoError(t, err)
+		assert.Equal(t, "U123", userID)
+	})
+
+	t.Run("rate limited call is not retried", func(t *testing.T) {
+		t.Parallel()
+
+		var calls atomic.Int32
+
+		c := newTestSlackAPIClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+		})
+
+		_, err := c.LookupUserIDByEmailNoWait(t.Context(), "someone@example.com")
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrUserNotFound)
+		assert.Equal(t, int32(1), calls.Load())
+	})
+}
+
 func TestOpenDirectMessage(t *testing.T) {
 	t.Parallel()
 

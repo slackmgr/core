@@ -436,6 +436,27 @@ func TestOpenAPISpec_AlertRequests(t *testing.T) {
 			valid: false,
 		},
 		{
+			name: "escalation with email mention",
+			body: clientAlert(func(a *types.Alert) {
+				a.Escalation = []*types.Escalation{{Severity: types.AlertError, DelaySeconds: 60, SlackMentions: []string{"<@jane.doe@example.com>", "<!here>"}}}
+			}),
+			valid: true,
+		},
+		{
+			name: "escalation with too long email mention",
+			body: clientAlert(func(a *types.Alert) {
+				a.Escalation = []*types.Escalation{{Severity: types.AlertError, DelaySeconds: 60, SlackMentions: []string{"<@" + strings.Repeat("a", types.MaxMentionEmailLength-11) + "@example.com>"}}}
+			}),
+			valid: false,
+		},
+		{
+			name: "escalation with invalid email mention",
+			body: clientAlert(func(a *types.Alert) {
+				a.Escalation = []*types.Escalation{{Severity: types.AlertError, DelaySeconds: 60, SlackMentions: []string{"<@jane.doe@example-without-tld>"}}}
+			}),
+			valid: false,
+		},
+		{
 			name: "escalation with invalid mention",
 			body: clientAlert(func(a *types.Alert) {
 				a.Escalation = []*types.Escalation{{Severity: types.AlertError, DelaySeconds: 60, SlackMentions: []string{"@here"}}}
