@@ -188,8 +188,9 @@ const (
 	// someone is actively working on it.
 	DefaultIssueInvestigateEmoji = ":eyes:"
 
-	// DefaultIssueMuteEmoji mutes an issue, preventing escalation notifications while
-	// keeping the issue visible. Useful for known issues being monitored.
+	// DefaultIssueMuteEmoji mutes an issue: it gets a muted status emoji and is sorted with
+	// resolved issues, while staying visible. Muting does not stop escalation. Useful for
+	// known issues being monitored.
 	DefaultIssueMuteEmoji = ":mask:"
 
 	// DefaultIssueShowOptionButtonsEmoji reveals the interactive option buttons on the
@@ -392,7 +393,7 @@ type ManagerSettings struct {
 // Some actions require channel admin permissions:
 //   - Terminate: Requires admin (destructive action)
 //   - Resolve: Requires admin (changes issue state)
-//   - Mute: Requires admin (affects escalation)
+//   - Mute: Requires admin (changes issue state)
 //
 // Other actions are available to all channel members:
 //   - Investigate: Any user can mark themselves as investigating
@@ -414,8 +415,9 @@ type IssueReactionSettings struct {
 	// on it. Available to all users. Default: [":eyes:"]
 	InvestigateEmojis []string `json:"investigateEmojis" mapstructure:"investigateEmojis" yaml:"investigateEmojis"`
 
-	// MuteEmojis lists emojis that mute an issue, suppressing escalation notifications
-	// while keeping the issue visible. Useful for known issues being monitored.
+	// MuteEmojis lists emojis that mute an issue: it gets a muted status emoji and is sorted
+	// with resolved issues, while staying visible. Muting does not stop escalation. Useful
+	// for known issues being monitored.
 	// Requires admin permissions. Default: [":mask:"]
 	MuteEmojis []string `json:"muteEmojis" mapstructure:"muteEmojis" yaml:"muteEmojis"`
 
@@ -441,8 +443,8 @@ type IssueReactionSettings struct {
 //
 // # Muted States
 //
-// Muted issues display different emojis to indicate they won't trigger escalations
-// while remaining visible for monitoring. Muting is useful for known issues or issues
+// Muted issues display different emojis to show that someone has muted them, while
+// remaining visible for monitoring. Muting does not stop escalation. Muting is useful for known issues or issues
 // being actively worked on.
 type IssueStatusSettings struct {
 	// PanicEmoji indicates a panic-level issue (highest severity, unmuted).
@@ -461,8 +463,8 @@ type IssueStatusSettings struct {
 	// Default: ":information_source:"
 	InfoEmoji string `json:"infoEmoji" mapstructure:"infoEmoji" yaml:"infoEmoji"`
 
-	// MutePanicEmoji indicates a muted panic-level issue. Escalations are suppressed
-	// but the issue remains visible and can still receive alerts.
+	// MutePanicEmoji indicates a muted panic-level issue. The issue remains visible and can
+	// still receive alerts and escalate.
 	// Default: ":no_bell:"
 	MutePanicEmoji string `json:"mutePanicEmoji" mapstructure:"mutePanicEmoji" yaml:"mutePanicEmoji"`
 

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- README and `config` doc comments: muting an issue (`:mask:`) does not stop escalation. The docs said it did; the code never has
+
 ## [0.38.1] - 2026-12-08
 
 ### Fixed

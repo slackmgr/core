@@ -39,7 +39,7 @@ Users interact with issues by reacting with emojis directly on the Slack post �
 |----------|--------|
 | `:white_check_mark:` | Mark the issue as resolved — the post updates to a resolved state and begins its archiving countdown |
 | `:eyes:` | Mark yourself as investigating — your display name appears on the post so the team knows someone is looking at it |
-| `:mask:` | Mute the issue — suppresses escalation notifications without closing or hiding the issue |
+| `:mask:` | Mute the issue — shows a muted status emoji and who muted it, and sorts the issue with resolved issues, without closing or hiding it. Muting does not stop [escalation](#issue-escalation) |
 | `:firecracker:` | Terminate — archive the issue immediately, regardless of its state |
 | `:information_source:` | Toggle the visibility of interactive action buttons on the post |
 
@@ -101,7 +101,7 @@ Not every alert gets the same sense of urgency over time. A warning that has bee
 
 Each escalation rule can independently take one or more actions: **raise the severity** (promoting the issue to a higher urgency level and repositioning it in the channel), **add Slack mentions** (notifying on-call engineers or teams directly within the post), or **move the issue to a different channel** (routing it to a dedicated incident channel when it crosses a threshold). Multiple rules on the same alert create a stepped escalation ladder — a warning might notify a team lead after 30 minutes and page the whole team after two hours, without any external tooling.
 
-Muting an issue suppresses all further escalation, and escalation does not fire for resolved or archived issues. Escalation mentions follow the same [muting](#slack-mentions) as other mentions: each notifies at most once an hour per issue, except when the escalation raises the severity, which re-creates the post so that its mentions notify.
+Escalation does not fire for resolved, info, fire-and-forget or archived issues. Muting an issue with `:mask:` does not stop escalation: a muted issue still gets the new severity, the mentions and the move. Escalation mentions follow the same [muting](#slack-mentions) as other mentions: each notifies at most once an hour per issue, except when the escalation raises the severity, which re-creates the post so that its mentions notify.
 
 ### Slack Mentions
 
