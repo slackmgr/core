@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-09
+
 ### Added
 - Insights: the API server records the alert rate limit level of each channel, as one `channel.rate_limit` event per channel, minute and API instance (`types.InsightsEventChannelRateLimit`). Values: lowest number of tokens left in the bucket during the minute (`rate_limit_tokens_min`), bucket size (`rate_limit_burst`) and checks in which the channel had too few tokens (`rate_limit_denied`); `Count` is the number of checks. Nothing is recorded when the rate limit check fails open
 - `AlertChannelSettings.AllMembersCanHandleIssues` (`allMembersCanHandleIssues`): lets every member of a channel resolve, mute and terminate issues with reactions, without being an admin. Moving issues to the channel and webhooks for channel admins still require admin rights. The greeting for users who join such a channel explains the emoji actions
 - `ManagerSettings.AllMembersCanHandleIssues(channelID)`
+
+### Changed
+- Requires `github.com/slackmgr/types` v0.20.0
 
 ### Fixed
 - README and `config` doc comments: muting an issue (`:mask:`) does not stop escalation. The docs said it did; the code never has
@@ -806,7 +811,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.38.1...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/slackmgr/core/compare/v0.38.1...v0.39.0
 [0.38.1]: https://github.com/slackmgr/core/compare/v0.38.0...v0.38.1
 [0.38.0]: https://github.com/slackmgr/core/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/slackmgr/core/compare/v0.36.1...v0.37.0
