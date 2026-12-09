@@ -195,8 +195,14 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 
 	// Take the tokens of all channels at once: the request is accepted or rate limited as a whole.
 	results, rlOK := s.checkRateLimit(c.Request.Context(), counts)
+	limited, isLimited := mostLimitedChannel(results)
 
-	if limited, ok := mostLimitedChannel(results); ok {
+	// Nothing is recorded when the check failed open: the results hold no limiter state.
+	if rlOK {
+		s.recordRateLimitLevels(results, limited)
+	}
+
+	if isLimited {
 		rl := results[limited]
 		err := fmt.Errorf("rate limit exceeded for %d alerts in channel %s", counts[limited], limited)
 		retrySecs := ceilSeconds(rl.RetryAfter)

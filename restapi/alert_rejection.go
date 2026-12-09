@@ -125,6 +125,22 @@ func (s *Server) filterAlert(reason string, alert *types.Alert) {
 // so a channel name without '-' or '_' (e.g. "deployments") can also match.
 var slackChannelIDRegex = regexp.MustCompile(`^[CGD][A-Z0-9]{8,}$`)
 
+// recordRateLimitLevels adds the results of a successful rate limit check of a request to the per-minute rate limit
+// levels, and records the summaries of the minutes that ended (see [rateLimitLevels]). limited is the limited channel
+// of the request, if any.
+func (s *Server) recordRateLimitLevels(results map[string]RateLimitResult, limited string) {
+	if s.insights.Enabled() {
+		s.recordInsights(s.rateLimitLevels.observe(results, s.cfg.RateLimitPerAlertChannel.AllowedBurst, limited)...)
+	}
+}
+
+// recordInsights records the given insights events. It never blocks.
+func (s *Server) recordInsights(events ...types.InsightsEvent) {
+	for _, e := range events {
+		s.insights.Record(e)
+	}
+}
+
 // recordQueued records an insights event for an alert that was put on the alert queue.
 func (s *Server) recordQueued(alert *types.Alert) {
 	if s.insights.Enabled() {

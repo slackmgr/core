@@ -84,6 +84,7 @@ type Server struct {
 	rawAlertConsumers   []FifoQueueConsumer
 	alertQueue          FifoQueueProducer
 	alertRateLimiter    AlertRateLimiter
+	rateLimitLevels     *rateLimitLevels
 	cacheStore          cachestore.StoreInterface
 	slackClient         SlackClient
 	channelInfoProvider ChannelInfoProvider
@@ -117,6 +118,7 @@ func New(alertQueue FifoQueueProducer, logger types.Logger, cfg *config.APIConfi
 	s := &Server{
 		alertQueue:       alertQueue,
 		alertRateLimiter: NewLocalAlertRateLimiter(),
+		rateLimitLevels:  newRateLimitLevels(),
 		logger:           logger,
 		metrics:          &types.NoopMetrics{},
 		cfg:              cfg,
@@ -347,6 +349,14 @@ func (s *Server) Run(ctx context.Context) error {
 		})
 	}
 
+	// Record the per-minute rate limit levels of the channels, if insights are enabled.
+	if s.insights.Enabled() {
+		errg.Go(func() error {
+			s.rateLimitLevels.run(ctx, s.recordInsights)
+			return nil
+		})
+	}
+
 	// Start the channel info syncer, if applicable.
 	if syncer, ok := s.channelInfoProvider.(*channelInfoSyncer); ok {
 		errg.Go(func() error {
@@ -399,7 +409,13 @@ func (s *Server) Run(ctx context.Context) error {
 		return ctx.Err()
 	})
 
-	return errg.Wait()
+	err = errg.Wait()
+
+	// The HTTP server has shut down: record the rate limit levels of the current minute, before the deferred
+	// shutdown of the insights recorder flushes its buffer.
+	s.recordInsights(s.rateLimitLevels.flush(true)...)
+
+	return err
 }
 
 // UpdateSettings hot-reloads API settings without restarting. It is safe to call

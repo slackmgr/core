@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Insights: the API server records the alert rate limit level of each channel, as one `channel.rate_limit` event per channel, minute and API instance (`types.InsightsEventChannelRateLimit`). Values: lowest number of tokens left in the bucket during the minute (`rate_limit_tokens_min`), bucket size (`rate_limit_burst`) and checks in which the channel had too few tokens (`rate_limit_denied`); `Count` is the number of checks. Nothing is recorded when the rate limit check fails open
 - `AlertChannelSettings.AllMembersCanHandleIssues` (`allMembersCanHandleIssues`): lets every member of a channel resolve, mute and terminate issues with reactions, without being an admin. Moving issues to the channel and webhooks for channel admins still require admin rights. The greeting for users who join such a channel explains the emoji actions
 - `ManagerSettings.AllMembersCanHandleIssues(channelID)`
 

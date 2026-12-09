@@ -362,7 +362,7 @@ func (sum *Summary) add(t types.InsightsEventType, reason string, n int64) {
 	case types.InsightsEventSlackPostFailed:
 		p.Failed += n
 		p.FailedByReason[reason] += n
-	case types.InsightsEventChannelStats, types.InsightsEventGap:
+	case types.InsightsEventChannelStats, types.InsightsEventChannelRateLimit, types.InsightsEventGap:
 		// Not part of the activity counts; gap events are reported as LostEvents.
 	default:
 		// Unknown event types (e.g. added in a newer version) are ignored.
