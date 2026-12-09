@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `AlertChannelSettings.AllMembersCanHandleIssues` (`allMembersCanHandleIssues`): lets every member of a channel resolve, mute and terminate issues with reactions, without being an admin. Moving issues to the channel and webhooks for channel admins still require admin rights. The greeting for users who join such a channel explains the emoji actions
+- `ManagerSettings.AllMembersCanHandleIssues(channelID)`
+
 ### Fixed
 - README and `config` doc comments: muting an issue (`:mask:`) does not stop escalation. The docs said it did; the code never has
 

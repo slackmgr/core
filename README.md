@@ -43,7 +43,7 @@ Users interact with issues by reacting with emojis directly on the Slack post �
 | `:firecracker:` | Terminate — archive the issue immediately, regardless of its state |
 | `:information_source:` | Toggle the visibility of interactive action buttons on the post |
 
-Removing a reaction reverses the action: unreacting `:white_check_mark:` reopens the issue, unreacting `:eyes:` removes your name, and so on. Resolve, mute, and terminate require admin rights; marking yourself as investigating is open to anyone in the channel. All emoji triggers are configurable, so teams can remap actions to whichever emojis fit their workflow. Reactions on posts not created by the app itself (for example, posts from another Slack app) are ignored.
+Removing a reaction reverses the action: unreacting `:white_check_mark:` reopens the issue, unreacting `:eyes:` removes your name, and so on. Resolve, mute, and terminate require admin rights (unless the channel opens them to all members, see [Admin Controls](#admin-controls)); marking yourself as investigating is open to anyone in the channel. All emoji triggers are configurable, so teams can remap actions to whichever emojis fit their workflow. Reactions on posts not created by the app itself (for example, posts from another Slack app) are ignored.
 
 ### Alert Routing via Route Keys
 
@@ -252,6 +252,14 @@ The `slack_pending_posts_total{result}` metric counts posts with an unknown outc
 ### Admin Controls
 
 Actions that change an issue's state — resolving, muting, terminating — require admin rights, preventing accidental or unauthorised changes in busy shared channels. Admins can be defined globally (effective across every channel Slack Manager manages) or scoped to a specific channel, and membership can be specified by individual Slack user ID or by Slack user group. In a direct message (see [Alert Routing to Single Users](#alert-routing-to-single-users)), the recipient is an admin. Non-admins can still react with `:eyes:` to signal they are investigating, keeping everyone able to participate without granting broad permissions.
+
+A channel can instead let every member resolve, mute and terminate issues with reactions, with `allMembersCanHandleIssues: true` in its `alertChannels` entry in the manager settings. This covers the reactions only: moving issues into the channel and webhooks restricted to channel admins still require admin rights.
+
+```yaml
+alertChannels:
+  - id: C1234567890
+    allMembersCanHandleIssues: true
+```
 
 ## Architecture
 

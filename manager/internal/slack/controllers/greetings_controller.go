@@ -69,9 +69,10 @@ func (c *greetingsController) memberJoinedChannel(ctx context.Context, evt *sock
 
 	logger.Info("User joined managed alert channel")
 
-	userIsChannelAdmin := c.managerSettings.GetSettings().UserIsChannelAdmin(ctx, joinedEvent.Channel, userInfo.ID, c.apiClient.UserIsInGroup)
+	settings := c.managerSettings.GetSettings()
+	userIsChannelAdmin := settings.UserIsChannelAdmin(ctx, joinedEvent.Channel, userInfo.ID, c.apiClient.UserIsInGroup)
 
-	blocks, err := views.GreetingView(userInfo.RealName, userIsChannelAdmin, c.managerSettings.GetSettings())
+	blocks, err := views.GreetingView(userInfo.RealName, userIsChannelAdmin, settings.AllMembersCanHandleIssues(joinedEvent.Channel), settings)
 	if err != nil {
 		logger.Errorf("Failed to generate view: %s", err)
 		return

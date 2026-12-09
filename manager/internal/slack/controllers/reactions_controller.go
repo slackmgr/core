@@ -206,7 +206,8 @@ func (c *reactionsController) getUserInfo(ctx context.Context, channel, userID s
 
 	logger.Info("User reaction to message in managed channel")
 
-	if requireChannelAdmin {
+	// In channels where all members can handle issues, the admin-only reactions are open to everyone.
+	if requireChannelAdmin && !c.managerSettings.GetSettings().AllMembersCanHandleIssues(channel) {
 		userIsChannelAdmin := userIsChannelAdmin(ctx, c.managerSettings, c.apiClient, channel, userInfo.ID, logger)
 
 		if !userIsChannelAdmin {

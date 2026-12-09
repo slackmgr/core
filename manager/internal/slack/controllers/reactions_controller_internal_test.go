@@ -351,6 +351,75 @@ func TestReactionsController_getUserInfo(t *testing.T) {
 	})
 }
 
+func TestReactionsController_getUserInfo_AllMembersCanHandleIssues(t *testing.T) {
+	t.Parallel()
+
+	newSettings := func(t *testing.T, openChannelID string) *models.ManagerSettingsWrapper {
+		t.Helper()
+
+		settings := &config.ManagerSettings{
+			AlertChannels: []*config.AlertChannelSettings{
+				{ID: openChannelID, AllMembersCanHandleIssues: true},
+			},
+		}
+		require.NoError(t, settings.InitAndValidate())
+
+		return models.NewManagerSettingsWrapper(settings)
+	}
+
+	t.Run("non-admin user is allowed in channel where all members can handle issues", func(t *testing.T) {
+		t.Parallel()
+
+		logger := &mockLogger{}
+		logger.On("Info", "User reaction to message in managed channel").Once()
+
+		expectedUser := &slack.User{ID: "U12345", RealName: "Test User"}
+
+		apiClient := &mockSlackAPIClient{}
+		apiClient.On("IsAlertChannel", mock.Anything, "C12345").Return(true, "", nil).Once()
+		apiClient.On("GetUserInfo", mock.Anything, "U12345").Return(expectedUser, nil).Once()
+
+		controller := newReactionsController(nil, apiClient, nil, nil, logger, nil, newSettings(t, "C12345"))
+
+		user, err := controller.getUserInfo(context.Background(), "C12345", "U12345", true, logger)
+
+		require.NoError(t, err)
+		assert.Same(t, expectedUser, user)
+		apiClient.AssertExpectations(t)
+		apiClient.AssertNotCalled(t, "UserIsInGroup", mock.Anything, mock.Anything, mock.Anything)
+		apiClient.AssertNotCalled(t, "PostEphemeral", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		logger.AssertExpectations(t)
+	})
+
+	t.Run("non-admin user is rejected in other channels", func(t *testing.T) {
+		t.Parallel()
+
+		logger := &mockLogger{}
+		logger.On("Info", "User reaction to message in managed channel").Once()
+		logger.On("Info", "User is not admin in channel").Once()
+		logger.On("Info", "Post ephemeral message").Once()
+		logger.On("Errorf", mock.Anything, mock.Anything).Maybe() // Cache read failure logging
+
+		apiClient := &mockSlackAPIClient{}
+		apiClient.On("IsAlertChannel", mock.Anything, "C12345").Return(true, "", nil).Once()
+		apiClient.On("GetUserInfo", mock.Anything, "U12345").Return(&slack.User{ID: "U12345", RealName: "Test User"}, nil).Once()
+		apiClient.On("PostEphemeral", mock.Anything, "C12345", "U12345", mock.Anything).Return("", nil).Once()
+
+		cacheStore := &mockCacheStore{}
+		cacheStore.On("Get", mock.Anything, mock.Anything).Return(nil, errors.New("not found")).Once()
+		cacheStore.On("Set", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+
+		controller := newReactionsController(nil, apiClient, nil, internal.NewCache(cacheStore, "test:", logger), logger, nil, newSettings(t, "COTHER"))
+
+		user, err := controller.getUserInfo(context.Background(), "C12345", "U12345", true, logger)
+
+		require.ErrorIs(t, err, errUserIsNotChannelAdmin)
+		assert.Nil(t, user)
+		apiClient.AssertExpectations(t)
+		logger.AssertExpectations(t)
+	})
+}
+
 func TestReactionsController_postNotAdminAlert(t *testing.T) {
 	t.Parallel()
 

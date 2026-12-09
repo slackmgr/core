@@ -172,7 +172,8 @@ const (
 // IssueReactionSettings, allowing teams to use their preferred emoji while maintaining
 // consistent behavior.
 //
-// Actions requiring channel admin permissions: terminate, resolve, mute.
+// Actions requiring channel admin permissions: terminate, resolve, mute (open to all users in
+// channels with AlertChannelSettings.AllMembersCanHandleIssues).
 // Actions available to all users: investigate, show option buttons.
 const (
 	// DefaultIssueTerminateEmoji triggers immediate issue termination without resolution.
@@ -264,6 +265,9 @@ const (
 //   - Listed in GlobalAdmins (has admin rights in all channels)
 //   - Listed in a channel's AdminUsers (has admin rights in that channel only)
 //   - A member of a group listed in a channel's AdminGroups
+//
+// In channels with AlertChannelSettings.AllMembersCanHandleIssues set, every channel member
+// can resolve, terminate and mute issues with reactions, without being an admin.
 type ManagerSettings struct {
 	// AppFriendlyName is the application name displayed in Slack messages, modals, and
 	// greeting messages. Used to identify the bot in user-facing text.
@@ -394,6 +398,9 @@ type ManagerSettings struct {
 //   - Terminate: Requires admin (destructive action)
 //   - Resolve: Requires admin (changes issue state)
 //   - Mute: Requires admin (changes issue state)
+//
+// In channels with AlertChannelSettings.AllMembersCanHandleIssues set, these reactions are
+// available to all channel members.
 //
 // Other actions are available to all channel members:
 //   - Investigate: Any user can mark themselves as investigating
@@ -532,6 +539,12 @@ type AlertChannelSettings struct {
 	// channel's issues. Set to 0 to use the global default.
 	// Must be between 3 and 600 seconds if specified.
 	IssueProcessingIntervalSeconds int `json:"issueProcessingIntervalSeconds" mapstructure:"issueProcessingIntervalSeconds" yaml:"issueProcessingIntervalSeconds"`
+
+	// AllMembersCanHandleIssues lets every member of this channel use the admin-only issue
+	// reactions (resolve, terminate and mute), and remove them again. Other admin rights,
+	// such as moving issues to this channel or using webhooks restricted to channel admins,
+	// still require admin permissions. Default: false.
+	AllMembersCanHandleIssues bool `json:"allMembersCanHandleIssues" mapstructure:"allMembersCanHandleIssues" yaml:"allMembersCanHandleIssues"`
 
 	adminUsers  map[string]struct{}
 	adminGroups map[string]struct{}
@@ -812,6 +825,22 @@ func (s *ManagerSettings) UserIsChannelAdmin(ctx context.Context, channelID, use
 	}
 
 	return false
+}
+
+// AllMembersCanHandleIssues reports whether every member of the channel may use the
+// admin-only issue reactions (resolve, terminate and mute), as set by
+// [AlertChannelSettings.AllMembersCanHandleIssues].
+//
+// Returns false if the settings have not been initialized or if the channel has no
+// specific configuration.
+func (s *ManagerSettings) AllMembersCanHandleIssues(channelID string) bool {
+	if !s.initialized {
+		return false
+	}
+
+	a, ok := s.alertChannels[channelID]
+
+	return ok && a.AllMembersCanHandleIssues
 }
 
 // OrderIssuesBySeverity reports whether automatic severity-based issue ordering should

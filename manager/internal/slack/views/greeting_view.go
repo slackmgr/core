@@ -15,6 +15,7 @@ var greetingAssets embed.FS
 type greetingViewArgs struct {
 	User             string
 	IsChannelAdmin   bool
+	AllMembers       bool
 	DocsURL          string
 	DocsURLExists    bool
 	AppFriendlyName  string
@@ -24,10 +25,13 @@ type greetingViewArgs struct {
 	InvestigateEmoji string
 }
 
-func GreetingView(user string, isChannelAdmin bool, settings *config.ManagerSettings) ([]slack.Block, error) {
+// GreetingView builds the ephemeral greeting for a user who joins an alert channel. The emoji instructions are shown
+// to channel admins, and to everyone in channels where all members can handle issues.
+func GreetingView(user string, isChannelAdmin, allMembersCanHandleIssues bool, settings *config.ManagerSettings) ([]slack.Block, error) {
 	templateArgs := greetingViewArgs{
 		User:             user,
 		IsChannelAdmin:   isChannelAdmin,
+		AllMembers:       allMembersCanHandleIssues,
 		DocsURL:          settings.DocsURL,
 		DocsURLExists:    settings.DocsURL != "",
 		AppFriendlyName:  settings.AppFriendlyName,

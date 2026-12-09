@@ -532,6 +532,36 @@ func TestManagerSettings_OrderIssuesBySeverity(t *testing.T) {
 	assert.False(t, settings.OrderIssuesBySeverity("CUNKNOWN", 21))
 }
 
+func TestManagerSettings_AllMembersCanHandleIssues(t *testing.T) {
+	t.Parallel()
+
+	settings := &config.ManagerSettings{
+		AlertChannels: []*config.AlertChannelSettings{
+			{ID: "COPEN", AllMembersCanHandleIssues: true},
+			{ID: "CADMINS"},
+		},
+	}
+	require.NoError(t, settings.InitAndValidate())
+
+	tests := []struct {
+		name      string
+		channelID string
+		want      bool
+	}{
+		{"enabled for channel", "COPEN", true},
+		{"disabled for channel", "CADMINS", false},
+		{"unknown channel", "CUNKNOWN", false},
+		{"empty channel ID", "", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, settings.AllMembersCanHandleIssues(tt.channelID))
+		})
+	}
+}
+
 func TestManagerSettings_IssueProcessingInterval(t *testing.T) {
 	t.Parallel()
 
@@ -795,6 +825,7 @@ func TestManagerSettings_MethodsBeforeInitialization(t *testing.T) {
 	assert.False(t, settings.UserIsGlobalAdmin("U123"))
 	assert.False(t, settings.UserIsChannelAdmin(context.Background(), "C123", "U123", nil))
 	assert.False(t, settings.OrderIssuesBySeverity("C123", 5))
+	assert.False(t, settings.AllMembersCanHandleIssues("C123"))
 	assert.Equal(t, config.IssueReaction(""), settings.MapSlackPostReaction("firecracker"))
 
 	// IssueProcessingInterval returns a default value
