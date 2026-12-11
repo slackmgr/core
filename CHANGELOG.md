@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Manager: alerts that can never be processed are discarded (acked) instead of nacked and redelivered until they reach the dead letter queue. With SQS FIFO and Pub/Sub ordering, a redelivered alert also held back the later alerts in its channel, and with Redis Streams it was retried every two minutes with no limit. Discarded alerts are counted as `queue_messages_processed_total{result="discarded"}` and recorded as `alert.dropped` insights events
+  - Alerts without a `slackChannelId`, which can only be written directly to the manager queue (reason `invalid`)
+  - Alerts whose move mapping in the database cannot be read, in the coordinator and in the channel manager re-check (new reason `corrupt_move_mapping`)
+- NUL characters (U+0000) are removed from alerts, in the API (`types.Alert.Clean`) and in the manager coordinator for alerts already queued. PostgreSQL cannot store them, so an alert with one failed on every retry, and an alert for a new issue posted a new Slack message on every retry
+
+### Changed
+- Requires `github.com/slackmgr/types` v0.21.0
+
 ## [0.39.1] - 2026-12-11
 
 ### Fixed

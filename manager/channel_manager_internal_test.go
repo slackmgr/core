@@ -346,6 +346,21 @@ func TestChannelManager_ProcessAlert_AckNack(t *testing.T) {
 			expectedAck:  false,
 			expectedNack: true,
 		},
+		{
+			// Retrying hits the same corrupt data, so the alert is discarded.
+			name: "corrupt_move_mapping_acks_alert",
+			db: &customStubDB{
+				findMoveMappingFn: func(_ context.Context, _, _ string) (json.RawMessage, error) {
+					return json.RawMessage("invalid json"), nil
+				},
+			},
+			slackClient:  &stubSlackClient{},
+			locker:       &NoopChannelLocker{},
+			alertData:    validAlert,
+			alertSetupFn: func(alert *models.Alert) { alert.OriginalSlackChannelID = channelID },
+			expectedAck:  true,
+			expectedNack: false,
+		},
 	}
 
 	for _, tt := range tests {

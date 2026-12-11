@@ -23,8 +23,13 @@ type insightsStubDB struct {
 	openIssue   json.RawMessage
 	postIssue   json.RawMessage
 	openIssues  map[string]json.RawMessage
+	moveMapping json.RawMessage
 	saveIssueFn func() error
 	saveAlertFn func() error
+}
+
+func (d *insightsStubDB) FindMoveMapping(_ context.Context, _, _ string) (json.RawMessage, error) {
+	return d.moveMapping, nil
 }
 
 func (d *insightsStubDB) SaveAlert(_ context.Context, _ *types.Alert) error {
@@ -168,6 +173,13 @@ func TestChannelManager_Insights_AlertOutcomes(t *testing.T) {
 			alert:       validInsightsAlert(types.AlertError, now),
 			wantOutcome: types.InsightsEventAlertDropped,
 			wantReason:  types.InsightsReasonCorruptIssue,
+		},
+		{
+			name:        "corrupt move mapping",
+			db:          &insightsStubDB{moveMapping: json.RawMessage(`not json`)},
+			alert:       validInsightsAlert(types.AlertError, now),
+			wantOutcome: types.InsightsEventAlertDropped,
+			wantReason:  types.InsightsReasonCorruptMoveMapping,
 		},
 		{
 			name:        "lock timeout",

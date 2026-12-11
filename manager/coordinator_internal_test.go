@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -295,11 +296,25 @@ type moveMappingDB struct {
 	stubDB
 
 	mapping *models.MoveMapping
+	raw     json.RawMessage // returned for every lookup when set
 }
 
 func (d *moveMappingDB) FindMoveMapping(_ context.Context, channelID, correlationID string) (json.RawMessage, error) {
+	if channelID == "" {
+		return nil, errors.New("channel ID cannot be empty")
+	}
+
 	if correlationID == "" {
 		return nil, errors.New("correlation ID cannot be empty")
+	}
+
+	// Like PostgreSQL, which cannot store NUL characters in text.
+	if strings.ContainsRune(channelID+correlationID, 0) {
+		return nil, errors.New("invalid byte sequence for encoding \"UTF8\": 0x00")
+	}
+
+	if d.raw != nil {
+		return d.raw, nil
 	}
 
 	if d.mapping == nil || channelID != d.mapping.OriginalChannelID || correlationID != d.mapping.CorrelationID {
@@ -366,4 +381,103 @@ func TestCoordinator_AddAlert_WithoutCorrelationID(t *testing.T) {
 			assert.Len(t, queues[tt.expectedChannel], 1, "the alert is queued on the routed channel manager")
 		})
 	}
+}
+
+func TestCoordinator_AddAlert_RemovesNULCharacters(t *testing.T) {
+	t.Parallel()
+
+	c := newTestCoordinator(t, &moveMappingDB{}, newNamingSlackClient("alerts"), &types.NoopMetrics{})
+	queue := make(chan *models.Alert, 1)
+	c.channelManagers["C1"] = &channelManager{channelID: "C1", alertCh: queue}
+
+	alert, acked, nacked := newTestAlertFromData(t, types.Alert{SlackChannelID: "C1\x00", CorrelationID: "corr\x00id", Text: "te\x00xt"})
+
+	require.NoError(t, c.addAlert(context.Background(), alert))
+
+	assert.Equal(t, "C1", alert.SlackChannelID)
+	assert.Equal(t, "corrid", alert.CorrelationID)
+	assert.Equal(t, "text", alert.Text)
+	assert.Equal(t, "text", alert.OriginalText)
+	assert.Len(t, queue, 1)
+	assert.False(t, *acked, "acked by the channel manager, not the coordinator")
+	assert.False(t, *nacked)
+}
+
+func TestCoordinator_AddAlert_DiscardsAlertsThatCanNeverSucceed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		db         types.DB
+		alert      types.Alert
+		wantReason string
+	}{
+		{
+			name:       "empty channel ID",
+			db:         &moveMappingDB{},
+			alert:      types.Alert{CorrelationID: "corr", Header: "h"},
+			wantReason: types.InsightsReasonInvalid,
+		},
+		{
+			name:       "channel ID with only NUL characters",
+			db:         &moveMappingDB{},
+			alert:      types.Alert{SlackChannelID: "\x00", CorrelationID: "corr", Header: "h"},
+			wantReason: types.InsightsReasonInvalid,
+		},
+		{
+			name:       "corrupt move mapping",
+			db:         &moveMappingDB{raw: json.RawMessage(`not json`)},
+			alert:      types.Alert{SlackChannelID: "C1", CorrelationID: "corr", Header: "h"},
+			wantReason: types.InsightsReasonCorruptMoveMapping,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newTestCoordinator(t, tt.db, newNamingSlackClient("alerts"), &types.NoopMetrics{})
+			recorder, sink := newTestRecorder(t)
+			c.insights = recorder
+
+			alert, acked, nacked := newTestAlertFromData(t, tt.alert)
+
+			require.Error(t, c.addAlert(context.Background(), alert))
+
+			// The coordinator nacks after any error; that must have no effect on a discarded alert.
+			alert.Nack()
+
+			assert.True(t, *acked, "the alert is acked, so it is not redelivered")
+			assert.False(t, *nacked)
+			assert.Empty(t, c.channelManagers, "the alert is not routed")
+
+			flush(recorder)
+
+			dropped := sink.ofType(types.InsightsEventAlertDropped)
+			require.Len(t, dropped, 1)
+			assert.Equal(t, tt.wantReason, dropped[0].Reason)
+		})
+	}
+}
+
+func TestCoordinator_AddAlert_DBErrorIsLeftForRetry(t *testing.T) {
+	t.Parallel()
+
+	c := newTestCoordinator(t, &failingMoveMappingDB{}, newNamingSlackClient("alerts"), &types.NoopMetrics{})
+
+	alert, acked, nacked := newTestAlertFromData(t, types.Alert{SlackChannelID: "C1", CorrelationID: "corr", Header: "h"})
+
+	require.Error(t, c.addAlert(context.Background(), alert))
+
+	assert.False(t, *acked, "a DB error may be transient, so the alert is left to the caller to nack")
+	assert.False(t, *nacked)
+}
+
+// failingMoveMappingDB is a stubDB whose move mapping lookup always fails.
+type failingMoveMappingDB struct {
+	stubDB
+}
+
+func (d *failingMoveMappingDB) FindMoveMapping(_ context.Context, _, _ string) (json.RawMessage, error) {
+	return nil, errors.New("connection refused")
 }

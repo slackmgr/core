@@ -530,9 +530,10 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 		moveMapping := &models.MoveMapping{}
 
 		if err := json.Unmarshal(moveMappingBody, moveMapping); err != nil {
-			alert.Nack()
-			c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "db_error")
-			c.recordAlert(alert, types.InsightsEventAlertRetried, types.InsightsReasonDBError)
+			// Non-retryable: the move mapping in the DB is corrupt; retrying hits the same data.
+			alert.Ack()
+			c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "discarded")
+			c.recordAlert(alert, types.InsightsEventAlertDropped, types.InsightsReasonCorruptMoveMapping)
 			return fmt.Errorf("failed to unmarshal move mapping during re-check: %w", err)
 		}
 

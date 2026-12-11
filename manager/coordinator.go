@@ -3,6 +3,7 @@ package manager
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -16,6 +17,9 @@ import (
 )
 
 const activeChannelManagersMetric = "active_channel_managers"
+
+// errCorruptMoveMapping means a move mapping in the database could not be read. Retrying cannot fix it.
+var errCorruptMoveMapping = errors.New("corrupt move mapping")
 
 // SlackCommandClient is the client ([types.Alert.Client]) of issues created manually from Slack, with the create
 // issue command. It keeps such issues grouped under one client, rather than under the name of the Slack user
@@ -160,7 +164,8 @@ messageLoop:
 			}
 
 			if err := c.addAlert(ctx, alert); err != nil {
-				msg.Nack()
+				msg.Nack() // No effect if addAlert discarded (acked) the alert
+
 				c.logger.WithFields(alert.LogFields()).Errorf("Failed to process alert %s: %s", alert.UniqueID(), err)
 				continue
 			}
@@ -252,7 +257,22 @@ func (c *coordinator) addCommand(ctx context.Context, cmd *models.Command) error
 	return nil
 }
 
+// addAlert routes the alert to the channel manager of its channel, or of the channel its issue was moved to.
+//
+// Alerts that can never be processed are discarded: acked, counted and recorded, with an error returned for logging.
+// Other errors leave the alert to the caller, which nacks it for a retry.
 func (c *coordinator) addAlert(ctx context.Context, alert *models.Alert) error {
+	// The API removes NUL characters, but the alert may have been queued by an older API or written directly to the
+	// queue. Some databases cannot store them, which would fail every retry.
+	alert.RemoveNULCharacters()
+
+	// The API always sets the channel ID, so this alert was written directly to the queue. Every DB rejects an empty
+	// channel ID in the move mapping lookup below.
+	if alert.SlackChannelID == "" {
+		c.discardAlert(alert, types.InsightsReasonInvalid)
+		return errors.New("alert is invalid: slackChannelId is required")
+	}
+
 	alert.OriginalSlackChannelID = alert.SlackChannelID
 	alert.OriginalText = alert.Text
 
@@ -261,6 +281,10 @@ func (c *coordinator) addAlert(ctx context.Context, alert *models.Alert) error {
 	alert.SetDefaultCorrelationID()
 
 	if moveMapping, ok, err := c.findMoveMapping(ctx, alert.SlackChannelID, alert.CorrelationID); err != nil {
+		if errors.Is(err, errCorruptMoveMapping) {
+			c.discardAlert(alert, types.InsightsReasonCorruptMoveMapping)
+		}
+
 		return fmt.Errorf("failed to find move mapping: %w", err)
 	} else if ok {
 		alert.SlackChannelID = moveMapping.TargetChannelID
@@ -292,10 +316,20 @@ func (c *coordinator) findMoveMapping(ctx context.Context, channelID, correlatio
 	moveMapping := &models.MoveMapping{}
 
 	if err := json.Unmarshal(moveMappingBody, moveMapping); err != nil {
-		return nil, false, fmt.Errorf("failed to unmarshal move mapping for channel %s and correlation ID %s: %w", channelID, correlationID, err)
+		return nil, false, fmt.Errorf("%w for channel %s and correlation ID %s: %w", errCorruptMoveMapping, channelID, correlationID, err)
 	}
 
 	return moveMapping, true, nil
+}
+
+// discardAlert acks an alert that can never be processed, so the queue does not redeliver it, and counts and records it.
+func (c *coordinator) discardAlert(alert *models.Alert, reason string) {
+	alert.Ack()
+	c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "discarded")
+
+	if c.insights.Enabled() {
+		c.insights.Record(alert.InsightsEvent(types.InsightsEventAlertDropped, reason, alert.SlackChannelID))
+	}
 }
 
 // refreshChannelManagers ensures that we have a running channel manager for each channel that has open issues.

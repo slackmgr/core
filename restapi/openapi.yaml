@@ -981,8 +981,9 @@ components:
         - `header` and `text` cannot both be empty
         - `autoResolveSeconds` must be between 30 and 63113851 when `issueFollowUpEnabled` is true
 
-        String fields are trimmed, and some are truncated to a maximum length rather than rejected (noted per
-        field). The API ignores unknown fields.
+        NUL characters (U+0000) are removed from all strings, including `metadata` and webhook payloads. String
+        fields are trimmed, and some are truncated to a maximum length rather than rejected (noted per field). The
+        API ignores unknown fields.
       properties:
         timestamp:
           type: string

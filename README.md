@@ -439,7 +439,7 @@ Every event has a type and an optional reason. Events carry identifiers and clas
 | Fire-and-forget notification | An alert with follow-up disabled (including every new info alert) that creates a Slack post (`alert.fire_and_forget`). It is **not** an issue: it never produces `issue.*` events, and is never counted as open, alerting, resolved or archived, in insights or in Prometheus metrics |
 | Accepted alert | Processed by the manager and acked as successful: `alert.new_issue` + `alert.fire_and_forget` + `alert.grouped` + `alert.ignored` |
 | Ignored alert | Processed and saved, but intentionally without effect. Reasons: `not_newer`, `already_resolved`, `follow_up_disabled` (repeated alert for a recent fire-and-forget notification), `resolved_without_issue` |
-| Dropped alert | Queued, but permanently discarded by the manager without processing: `invalid`, `missing_encryption_key`, `corrupt_issue`, `unreadable` |
+| Dropped alert | Queued, but permanently discarded by the manager without processing: `invalid`, `missing_encryption_key`, `corrupt_issue`, `corrupt_move_mapping`, `unreadable` |
 | Retried alert | Processing attempt aborted and the alert returned to the queue (not terminal): `lock_timeout`, `gate_timeout`, `slack_error`, `db_error`, `move_race` |
 | Rejected / filtered alert | Refused by the API (client got an error), or discarded by the alert's own `ignoreIfTextContains` rule (API recording only) |
 | Updated issue | An existing open issue changed by a new alert (`issue.updated`) |
