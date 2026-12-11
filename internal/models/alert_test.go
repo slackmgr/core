@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/config"
+	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -215,6 +216,63 @@ func TestAlert_Nack(t *testing.T) {
 		alert.Nack()
 
 		assert.Equal(t, 1, callCount)
+	})
+}
+
+func TestAlert_SetDefaultCorrelationID(t *testing.T) {
+	t.Parallel()
+
+	newAlert := func(correlationID, channelID string) *Alert {
+		return &Alert{
+			Alert: types.Alert{
+				CorrelationID:  correlationID,
+				SlackChannelID: channelID,
+				Header:         "Test Header",
+				Author:         "test-author",
+				Host:           "test-host",
+				Text:           "Test text",
+			},
+		}
+	}
+
+	t.Run("nil alert does not panic", func(t *testing.T) {
+		t.Parallel()
+
+		var alert *Alert
+
+		alert.SetDefaultCorrelationID()
+	})
+
+	t.Run("sets hash of header, author, host, text and channel when empty", func(t *testing.T) {
+		t.Parallel()
+
+		alert := newAlert("", "C12345")
+
+		alert.SetDefaultCorrelationID()
+
+		assert.Equal(t, internal.Hash("Test Header", "test-author", "test-host", "Test text", "C12345"), alert.CorrelationID)
+	})
+
+	t.Run("default depends on channel", func(t *testing.T) {
+		t.Parallel()
+
+		a1 := newAlert("", "C1")
+		a2 := newAlert("", "C2")
+
+		a1.SetDefaultCorrelationID()
+		a2.SetDefaultCorrelationID()
+
+		assert.NotEqual(t, a1.CorrelationID, a2.CorrelationID)
+	})
+
+	t.Run("preserves existing correlation ID", func(t *testing.T) {
+		t.Parallel()
+
+		alert := newAlert("existing-corr-id", "C12345")
+
+		alert.SetDefaultCorrelationID()
+
+		assert.Equal(t, "existing-corr-id", alert.CorrelationID)
 	})
 }
 

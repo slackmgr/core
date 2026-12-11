@@ -256,6 +256,10 @@ func (c *coordinator) addAlert(ctx context.Context, alert *models.Alert) error {
 	alert.OriginalSlackChannelID = alert.SlackChannelID
 	alert.OriginalText = alert.Text
 
+	// The API accepts alerts without a correlation ID, and the move mapping lookup requires one.
+	// Set the default here, before the alert is routed, while SlackChannelID is still the original channel.
+	alert.SetDefaultCorrelationID()
+
 	if moveMapping, ok, err := c.findMoveMapping(ctx, alert.SlackChannelID, alert.CorrelationID); err != nil {
 		return fmt.Errorf("failed to find move mapping: %w", err)
 	} else if ok {

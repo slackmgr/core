@@ -288,3 +288,82 @@ func TestCoordinator_HandleCreateIssueCommand_SetsSlackClient(t *testing.T) {
 	assert.Equal(t, "slack", alert.EffectiveClient(), "the Slack user's name must not become the client")
 	assert.Equal(t, "Jane Doe", alert.Username)
 }
+
+// moveMappingDB is a stubDB that, like the real DB implementations, rejects an empty correlation ID,
+// and returns the given move mapping for a matching channel and correlation ID.
+type moveMappingDB struct {
+	stubDB
+
+	mapping *models.MoveMapping
+}
+
+func (d *moveMappingDB) FindMoveMapping(_ context.Context, channelID, correlationID string) (json.RawMessage, error) {
+	if correlationID == "" {
+		return nil, errors.New("correlation ID cannot be empty")
+	}
+
+	if d.mapping == nil || channelID != d.mapping.OriginalChannelID || correlationID != d.mapping.CorrelationID {
+		return nil, nil
+	}
+
+	return json.Marshal(d.mapping)
+}
+
+func TestCoordinator_AddAlert_WithoutCorrelationID(t *testing.T) {
+	t.Parallel()
+
+	newAlert := func() *models.Alert {
+		return &models.Alert{
+			Alert: types.Alert{
+				SlackChannelID: "C1",
+				Header:         "Test Header",
+				Author:         "test-author",
+				Host:           "test-host",
+				Text:           "Test text",
+			},
+		}
+	}
+
+	expected := newAlert()
+	expected.SetDefaultCorrelationID()
+
+	tests := []struct {
+		name            string
+		mapping         *models.MoveMapping
+		expectedChannel string
+	}{
+		{
+			name:            "no move mapping",
+			expectedChannel: "C1",
+		},
+		{
+			name:            "move mapping for the default correlation ID",
+			mapping:         models.NewMoveMapping(expected.CorrelationID, "C1", "C2", models.MoveIssueReasonUserCommand),
+			expectedChannel: "C2",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newTestCoordinator(t, &moveMappingDB{mapping: tt.mapping}, newNamingSlackClient("alerts"), &types.NoopMetrics{})
+
+			// Channel managers that are not running, so the queued alert can be inspected without a race.
+			queues := map[string]chan *models.Alert{}
+			for _, id := range []string{"C1", "C2"} {
+				queues[id] = make(chan *models.Alert, 1)
+				c.channelManagers[id] = &channelManager{channelID: id, alertCh: queues[id]}
+			}
+
+			alert := newAlert()
+
+			require.NoError(t, c.addAlert(context.Background(), alert))
+
+			assert.Equal(t, expected.CorrelationID, alert.CorrelationID, "the default correlation ID is set before routing")
+			assert.Equal(t, "C1", alert.OriginalSlackChannelID)
+			assert.Equal(t, tt.expectedChannel, alert.SlackChannelID)
+			assert.Len(t, queues[tt.expectedChannel], 1, "the alert is queued on the routed channel manager")
+		})
+	}
+}

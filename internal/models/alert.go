@@ -71,9 +71,7 @@ func (a *Alert) SetDefaultValues(settings *config.ManagerSettings) {
 		return
 	}
 
-	if a.CorrelationID == "" {
-		a.CorrelationID = internal.Hash(a.Header, a.Author, a.Host, a.Text, a.SlackChannelID)
-	}
+	a.SetDefaultCorrelationID()
 
 	if a.Severity == "" {
 		a.Severity = settings.DefaultAlertSeverity
@@ -102,6 +100,18 @@ func (a *Alert) SetDefaultValues(settings *config.ManagerSettings) {
 			w.AccessLevel = types.WebhookAccessLevelGlobalAdmins
 		}
 	}
+}
+
+// SetDefaultCorrelationID sets the correlation ID to a hash of the header, author, host, text and Slack channel ID,
+// if the alert has none. The API accepts alerts without a correlation ID, so this must run before any lookup by
+// correlation ID. It must run while SlackChannelID is still the original channel, so that the default does not
+// depend on where the issue has been moved.
+func (a *Alert) SetDefaultCorrelationID() {
+	if a == nil || a.CorrelationID != "" {
+		return
+	}
+
+	a.CorrelationID = internal.Hash(a.Header, a.Author, a.Host, a.Text, a.SlackChannelID)
 }
 
 // ApplyLegacyFields maps deprecated legacy alert fields to their current equivalents.
