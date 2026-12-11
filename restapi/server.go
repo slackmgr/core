@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -484,10 +485,7 @@ func (s *Server) newEngine() *gin.Engine {
 
 	// Apply timeout middleware globally.
 	// This MUST be added before routes are registered, otherwise it won't apply to them.
-	engine.Use(timeout.New(
-		timeout.WithTimeout(handlerTimeout),
-		timeout.WithResponse(timeoutResponse),
-	))
+	engine.Use(timeoutMiddleware())
 
 	s.registerRoutes(engine)
 
@@ -984,6 +982,16 @@ func (s *Server) recoveryMiddleware() gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// timeoutMiddleware returns the timeout middleware, built once per process. timeout.New replaces a package
+// variable (the buffer pool) on every call, which races with engines already serving requests, so it must not
+// be called once per engine. The options are constants, so all engines can share it.
+var timeoutMiddleware = sync.OnceValue(func() gin.HandlerFunc { //nolint:gochecknoglobals // Must be one per process, see above
+	return timeout.New(
+		timeout.WithTimeout(handlerTimeout),
+		timeout.WithResponse(timeoutResponse),
+	)
+})
 
 // timeoutResponse is called when a request times out. It sends a 503 Service Unavailable response with a "timeout" message.
 func timeoutResponse(c *gin.Context) {

@@ -819,7 +819,8 @@ func TestServer_HandleAlerts_Success(t *testing.T) {
 			SlackChannelID: "C123",
 			Header:         "Test Alert",
 		}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -846,7 +847,8 @@ func TestServer_HandleAlerts_Success(t *testing.T) {
 		router.POST("/alert/:slackChannelId", server.handleAlerts)
 
 		alert := types.Alert{Header: "Test Alert"}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert/C456", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -874,7 +876,8 @@ func TestServer_HandleAlerts_ChannelValidation(t *testing.T) {
 		router.POST("/alert", server.handleAlerts)
 
 		alert := types.Alert{SlackChannelID: "C123", Header: "Test"}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -899,7 +902,8 @@ func TestServer_HandleAlerts_ChannelValidation(t *testing.T) {
 		router.POST("/alert", server.handleAlerts)
 
 		alert := types.Alert{SlackChannelID: "C123", Header: "Test"}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -924,7 +928,8 @@ func TestServer_HandleAlerts_ChannelValidation(t *testing.T) {
 		router.POST("/alert", server.handleAlerts)
 
 		alert := types.Alert{SlackChannelID: "C123", Header: "Test"}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -951,7 +956,8 @@ func TestServer_HandleAlerts_ChannelValidation(t *testing.T) {
 		router.POST("/alert", server.handleAlerts)
 
 		alert := types.Alert{SlackChannelID: "C123", Header: "Test"}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -989,7 +995,8 @@ func TestServer_HandleAlerts_RateLimiting(t *testing.T) {
 			{SlackChannelID: "C123", Header: "Alert 4"},
 			{SlackChannelID: "C123", Header: "Alert 5"},
 		}
-		body, _ := json.Marshal(alerts)
+		body, err := json.Marshal(alerts)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1025,7 +1032,8 @@ func TestServer_HandleAlerts_RateLimiting(t *testing.T) {
 			SlackChannelID: "C123",
 			Header:         "Test Alert",
 		}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1062,7 +1070,8 @@ func TestServer_HandleAlerts_RateLimiting(t *testing.T) {
 		router := gin.New()
 		router.POST("/alert", server.handleAlerts)
 
-		body, _ := json.Marshal(types.Alert{SlackChannelID: "C123", Header: "Test Alert"})
+		body, err := json.Marshal(types.Alert{SlackChannelID: "C123", Header: "Test Alert"})
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1102,7 +1111,8 @@ func TestServer_HandleAlerts_RateLimiting(t *testing.T) {
 			{SlackChannelID: "C123", Header: "Alert 4"},
 			{SlackChannelID: "C123", Header: "Alert 5"},
 		}
-		body, _ := json.Marshal(alerts)
+		body, err := json.Marshal(alerts)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1131,7 +1141,8 @@ func TestServer_HandleAlerts_RateLimiting(t *testing.T) {
 		router.POST("/alert", server.handleAlerts)
 
 		alert := types.Alert{SlackChannelID: "C123", Header: "Test Alert"}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1162,7 +1173,8 @@ func TestServer_HandleAlerts_RateLimiting(t *testing.T) {
 		router.POST("/alert", server.handleAlerts)
 
 		alert := types.Alert{SlackChannelID: "C123", Header: "Test Alert"}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1209,7 +1221,8 @@ func TestServer_HandleAlerts_RateLimiting(t *testing.T) {
 			{SlackChannelID: "C111", Header: "Alert 2"},
 			{SlackChannelID: "C222", Header: "Alert 3"},
 		}
-		body, _ := json.Marshal(alerts)
+		body, err := json.Marshal(alerts)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1714,7 +1727,8 @@ func TestServer_HandlePrometheusWebhook_Success(t *testing.T) {
 				},
 			},
 		}
-		body, _ := json.Marshal(webhook)
+		body, err := json.Marshal(webhook)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/prometheus-alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -1750,7 +1764,8 @@ func TestServer_HandlePrometheusWebhook_Success(t *testing.T) {
 				},
 			},
 		}
-		body, _ := json.Marshal(webhook)
+		body, err := json.Marshal(webhook)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/prometheus-alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -2834,7 +2849,8 @@ func TestServer_HandleAlerts_WebhooksWithoutKey(t *testing.T) {
 				},
 			},
 		}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -2872,7 +2888,8 @@ func TestServer_HandleAlerts_WebhooksWithoutKey(t *testing.T) {
 				},
 			},
 		}
-		body, _ := json.Marshal(alert)
+		body, err := json.Marshal(alert)
+		require.NoError(t, err)
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/alert", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
@@ -2958,7 +2975,8 @@ func TestServer_RunRawAlertConsumer(t *testing.T) {
 			SlackChannelID: "C123",
 			Header:         "Test Alert",
 		}
-		alertJSON, _ := json.Marshal(alert)
+		alertJSON, err := json.Marshal(alert)
+		require.NoError(t, err)
 
 		item := &types.FifoQueueItem{
 			MessageID:      "msg-1",
@@ -3034,7 +3052,8 @@ func TestServer_RunRawAlertConsumer(t *testing.T) {
 			SlackChannelID: "C123",
 			Header:         "Test Alert",
 		}
-		alertJSON, _ := json.Marshal(alert)
+		alertJSON, err := json.Marshal(alert)
+		require.NoError(t, err)
 
 		item := &types.FifoQueueItem{
 			MessageID:      "msg-1",
@@ -3076,7 +3095,8 @@ func TestServer_RunRawAlertConsumer(t *testing.T) {
 		alert := types.Alert{
 			Header: "Test Alert",
 		}
-		alertJSON, _ := json.Marshal(alert)
+		alertJSON, err := json.Marshal(alert)
+		require.NoError(t, err)
 
 		item := &types.FifoQueueItem{
 			MessageID:      "msg-1",
@@ -3155,7 +3175,8 @@ func TestServer_RunRawAlertConsumer(t *testing.T) {
 					SlackChannelID: "C123",
 					Header:         "Test Alert",
 				}
-				alertJSON, _ := json.Marshal(alert)
+				alertJSON, err := json.Marshal(alert)
+				assert.NoError(t, err)
 
 				item := &types.FifoQueueItem{
 					MessageID:      "msg-" + string(rune('1'+i)),
@@ -3469,13 +3490,35 @@ func TestServer_NewEngine_AlertStatuses(t *testing.T) {
 	}
 }
 
-// newEngineMu serializes [Server.newEngine] in tests: it sets package variables in gin and gin-contrib/timeout.
-var newEngineMu sync.Mutex
-
 // newTestEngine returns the engine of Run for s. Build it once per test and share it between parallel subtests.
 func newTestEngine(s *Server) *gin.Engine {
-	newEngineMu.Lock()
-	defer newEngineMu.Unlock()
-
 	return s.newEngine()
+}
+
+// TestServer_NewEngine_Concurrent builds engines and serves requests concurrently, as several servers in
+// one process (or parallel tests) do. gin-contrib/timeout sets a package variable in timeout.New, which
+// raced with other engines serving requests before the middleware was built once per process.
+func TestServer_NewEngine_Concurrent(t *testing.T) {
+	t.Parallel()
+
+	servers := make([]*Server, 8)
+	for i := range servers {
+		servers[i], _, _ = newTestServer(t)
+	}
+
+	var wg sync.WaitGroup
+
+	for _, server := range servers {
+		wg.Go(func() {
+			engine := server.newEngine()
+
+			w := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ping", nil)
+			engine.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusOK, w.Code)
+		})
+	}
+
+	wg.Wait()
 }

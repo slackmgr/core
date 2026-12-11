@@ -2,7 +2,6 @@ package manager
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -26,7 +25,7 @@ func newRateLimitedSlackAPIClient(t *testing.T, gate RateLimitGate) *internal.Sl
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/auth.test" {
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "user_id": "UBOT", "user": "bot", "bot_id": "BBOT"})
+			_, _ = w.Write([]byte(`{"ok":true,"user_id":"UBOT","user":"bot","bot_id":"BBOT"}`))
 
 			return
 		}
