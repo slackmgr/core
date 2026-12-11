@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Manager: alerts without a `correlationId` failed in the coordinator, because the move mapping lookup ran before the default correlation ID was set, and every DB implementation rejects an empty correlation ID. The alert was nacked and redelivered until it reached the dead letter queue, logging an error each time. The default correlation ID is now set before routing, from the original channel
+- Bump `golang.org/x/net` to v0.64.0 (GO-2026-7052, GO-2026-7051), with `golang.org/x/crypto` v0.60.0 and `golang.org/x/sys` v0.50.0
 
 ## [0.39.0] - 2026-12-09
 
