@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-14
+
 ### Fixed
 - Manager: alerts that can never be processed are discarded (acked) instead of nacked and redelivered until they reach the dead letter queue. With SQS FIFO and Pub/Sub ordering, a redelivered alert also held back the later alerts in its channel, and with Redis Streams it was retried every two minutes with no limit. Discarded alerts are counted as `queue_messages_processed_total{result="discarded"}` and recorded as `alert.dropped` insights events
   - Alerts without a `slackChannelId`, which can only be written directly to the manager queue (reason `invalid`)
@@ -827,7 +829,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.39.1...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.40.0...HEAD
+[0.40.0]: https://github.com/slackmgr/core/compare/v0.39.1...v0.40.0
 [0.39.1]: https://github.com/slackmgr/core/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/slackmgr/core/compare/v0.38.1...v0.39.0
 [0.38.1]: https://github.com/slackmgr/core/compare/v0.38.0...v0.38.1
