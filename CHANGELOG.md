@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-15
+
 ### Fixed
 - Manager: webhook buttons stayed on the Slack post after the issue was archived, and a click replied that no active issue was found. This affected buttons with `displayMode` `always` or `resolved_issue`, and buttons on fire-and-forget alerts. The buttons are now removed when the issue is archived, and a click on a button that is still shown replies that the issue has been archived
   - The post is updated by a new internal `remove_archived_buttons` command, sent to the command queue after the archived issues are saved (at most 10 per channel per processing run), so it never delays or fails the archiving
@@ -839,7 +841,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.40.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.40.1...HEAD
+[0.40.1]: https://github.com/slackmgr/core/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/slackmgr/core/compare/v0.39.1...v0.40.0
 [0.39.1]: https://github.com/slackmgr/core/compare/v0.39.0...v0.39.1
 [0.39.0]: https://github.com/slackmgr/core/compare/v0.38.1...v0.39.0
