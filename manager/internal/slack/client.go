@@ -70,6 +70,7 @@ type slackAPI interface {
 	NewSocketModeClient() *internal.SocketModeClientWrapper
 	ChatPostMessage(ctx context.Context, channelID string, options ...slack.MsgOption) (string, error)
 	ChatUpdateMessage(ctx context.Context, channelID string, options ...slack.MsgOption) (string, error)
+	ChatUpdateMessageNoWait(ctx context.Context, channelID string, options ...slack.MsgOption) (string, error)
 	ChatDeleteMessage(ctx context.Context, channelID string, ts string) error
 	SendResponse(ctx context.Context, channelID, responseURL, responseType, text string) error
 	ListBotMessages(ctx context.Context, channelID string, oldest time.Time, eventType string) ([]slack.Message, error)
@@ -570,6 +571,46 @@ func (c *Client) Delete(ctx context.Context, issue *models.Issue, reason string,
 	return nil
 }
 
+// RemoveArchivedButtons updates the Slack post of an archived issue, so that it no longer shows webhook buttons,
+// which no longer work once the issue is archived (see [models.Issue.HasArchivedWebhookButtons]). The post is
+// otherwise rendered as it was last posted.
+//
+// It never creates or deletes a post, and never changes the issue, so the caller must not save the issue. Issues
+// that are not archived, or have no (known) Slack post, are ignored. Errors where the channel or the message is no
+// longer available are ignored. Rate limits are never waited for (see [internal.SlackAPIClient.ChatUpdateMessageNoWait]).
+// Other errors are returned, and the post keeps its buttons.
+func (c *Client) RemoveArchivedButtons(ctx context.Context, issue *models.Issue) error {
+	if !issue.Archived || !issue.HasSlackPost() || issue.HasPendingSlackPost() || issue.SlackPostID == PostIDInvalidChannel || issue.IsEmojiTerminated {
+		return nil
+	}
+
+	action := issue.SlackPostLastAction
+	if action == models.ActionNone {
+		action = models.ActionAlert
+	}
+
+	logger := c.logger.WithFields(issue.LogFields()).WithField("post_update_reason", "issue archived: removing webhook buttons")
+
+	options, _ := c.getMessageOptionsBlocks(ctx, issue, action, postUpdateMethodUpdate)
+
+	// Never wait for rate limits: the update is low priority, and runs under the channel lock.
+	if _, err := c.api.ChatUpdateMessageNoWait(ctx, issue.LastAlert.SlackChannelID, options...); err != nil {
+		c.recordPostFailure(issue, err)
+
+		if isIgnorableDeleteError(err) {
+			logger.WithField("error", err.Error()).Info("Slack post of archived issue is no longer available, webhook buttons not removed")
+			return nil
+		}
+
+		return fmt.Errorf("failed to remove webhook buttons from Slack post %s of archived issue %s in channel %s: %w", issue.SlackPostID, issue.CorrelationID, issue.LastAlert.SlackChannelID, err)
+	}
+
+	logger.Info("Update Slack post")
+	c.recordPost(slackPostResultUpdated, types.InsightsEventSlackPostUpdated, string(action), issue)
+
+	return nil
+}
+
 func (c *Client) DeletePost(ctx context.Context, channelID, ts string) error {
 	if ts == PostIDInvalidChannel {
 		return nil
@@ -1046,15 +1087,7 @@ func getWebhookButtons(issue *models.Issue) []slack.BlockElement {
 	buttons := []slack.BlockElement{}
 
 	for index, hook := range issue.LastAlert.Webhooks {
-		if issue.IsResolved() && (hook.DisplayMode == "" || hook.DisplayMode == types.WebhookDisplayModeOpenIssue) {
-			continue
-		}
-
-		if !issue.IsResolved() && hook.DisplayMode == types.WebhookDisplayModeResolvedIssue {
-			continue
-		}
-
-		if issue.IsWebhookHidden(hook.ID) {
+		if !issue.IsWebhookVisible(hook) {
 			continue
 		}
 

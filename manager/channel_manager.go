@@ -188,6 +188,7 @@ func newChannelManager(channelID string, slackClient SlackClient, db types.DB, l
 		models.CommandActionHideIssueOptionButtons: c.hideIssueOptionButtons,
 		models.CommandActionWebhook:                c.handleWebhook,
 		models.CommandActionWebhookResult:          c.handleWebhookResult,
+		models.CommandActionRemoveArchivedButtons:  c.removeArchivedButtons,
 	}
 
 	durationBuckets := []float64{0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30}
@@ -671,7 +672,7 @@ func (c *channelManager) processCmd(ctx context.Context, cmd *models.Command) er
 	issue, skipped, cmdErr := c.execCmd(ctx, cmd)
 
 	// Internal commands are not user actions, so they are not recorded as insights command events.
-	if cmd.Action != models.CommandActionWebhookResult {
+	if !cmd.IsInternal() {
 		c.recordCommand(cmd, issue, skipped, cmdErr)
 	}
 
@@ -850,11 +851,22 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 	// Insights events for archived and escalated issues are recorded after the issues are saved.
 	var pendingEvents []types.InsightsEvent
 
+	// Archived issues whose Slack posts still show webhook buttons. The buttons are removed asynchronously, after the
+	// issues are saved (see sendRemoveArchivedButtonsCommands).
+	var archivedWithButtons []*models.Issue
+
 	currentChannelName := c.currentSlackChannelName(ctx)
 
 	for _, issue := range issues {
 		if issue.IsReadyForArchiving() {
-			if err := c.registerIssueAsArchived(ctx, issue); err != nil {
+			err := c.registerIssueAsArchived(ctx, issue)
+
+			// The issue is archived (and saved as such below) even if registerIssueAsArchived failed.
+			if issue.HasArchivedWebhookButtons() && issue.SlackPostID != slack.PostIDInvalidChannel {
+				archivedWithButtons = append(archivedWithButtons, issue)
+			}
+
+			if err != nil {
 				c.logger.WithFields(issue.LogFields()).Errorf("Failed to archive issue: %s", err)
 			} else if !issue.IsFireAndForget() {
 				// Fire-and-forget issues are not counted as archived, and have no archived insights event.
@@ -943,6 +955,9 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 	for _, e := range pendingEvents {
 		c.insights.Record(e)
 	}
+
+	// Only after the archived state is saved, so that the commands find the issues as archived.
+	c.sendRemoveArchivedButtonsCommands(ctx, archivedWithButtons)
 
 	c.recordChannelStats(now, prevRun, issuesToUpdate)
 

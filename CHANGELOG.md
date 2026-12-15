@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Manager: webhook buttons stayed on the Slack post after the issue was archived, and a click replied that no active issue was found. This affected buttons with `displayMode` `always` or `resolved_issue`, and buttons on fire-and-forget alerts. The buttons are now removed when the issue is archived, and a click on a button that is still shown replies that the issue has been archived
+  - The post is updated by a new internal `remove_archived_buttons` command, sent to the command queue after the archived issues are saved (at most 10 per channel per processing run), so it never delays or fails the archiving
+  - The update never waits for Slack rate limits (new `chat.update` no-wait call) and never saves the issue. After a rate limit, transient error or timeout, the command is sent to the queue again, at most 3 attempts, so that other queued commands in the channel run first
+  - Remove archived buttons commands are counted in `commands_processed_total{action="remove_archived_buttons"}`, and are not recorded as insights command events
+- Command queue deduplication IDs now include the Slack post ID, so that commands sent for several posts at the same time are never deduplicated
+
+### Changed
+- Grafana dashboard: color for the `remove_archived_buttons` action in "Commands Processed by Action"
+
 ## [0.40.0] - 2026-12-14
 
 ### Fixed

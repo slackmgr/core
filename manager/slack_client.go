@@ -36,6 +36,10 @@ type SlackClient interface {
 	// instead of being deleted outright. To delete an arbitrary post use [SlackClient.DeletePost].
 	Delete(ctx context.Context, issue *models.Issue, reason string, updateIfMessageHasReplies bool) error
 
+	// RemoveArchivedButtons updates the Slack post of an archived issue, so that it no longer shows webhook buttons.
+	// It never creates or deletes a post, never changes the issue, and never waits for rate limits.
+	RemoveArchivedButtons(ctx context.Context, issue *models.Issue) error
+
 	// DeletePost deletes an arbitrary Slack message identified by channelID and timestamp.
 	DeletePost(ctx context.Context, channelID, ts string) error
 

@@ -49,6 +49,7 @@ type fakeSlackAPI struct {
 	metadata      []string // Message metadata JSON of all posts and updates, in call order
 	historyCalls  int
 	historyOldest []time.Time // The oldest parameter of all ListBotMessages calls, in call order
+	noWaitUpdates []string    // Message timestamps of all ChatUpdateMessageNoWait calls
 }
 
 func (f *fakeSlackAPI) ChatPostMessage(_ context.Context, channelID string, options ...slackapi.MsgOption) (string, error) {
@@ -93,6 +94,21 @@ func (f *fakeSlackAPI) ChatUpdateMessage(_ context.Context, channelID string, op
 	}
 
 	return ts, nil
+}
+
+// ChatUpdateMessageNoWait records the update in noWaitUpdates (in addition to updates), so that tests can check that
+// the no-wait variant was used.
+func (f *fakeSlackAPI) ChatUpdateMessageNoWait(ctx context.Context, channelID string, options ...slackapi.MsgOption) (string, error) {
+	_, values, err := slackapi.UnsafeApplyMsgOptions("", channelID, "", options...)
+	if err != nil {
+		return "", err
+	}
+
+	f.mu.Lock()
+	f.noWaitUpdates = append(f.noWaitUpdates, values.Get("ts"))
+	f.mu.Unlock()
+
+	return f.ChatUpdateMessage(ctx, channelID, options...)
 }
 
 func (f *fakeSlackAPI) ChatDeleteMessage(ctx context.Context, _ string, ts string) error {

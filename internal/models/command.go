@@ -32,6 +32,11 @@ const (
 	// CommandActionWebhookResult is an internal command, sent by the manager itself when the result of a webhook
 	// is known. It is never triggered directly by a user.
 	CommandActionWebhookResult = CommandAction("webhook_result")
+
+	// CommandActionRemoveArchivedButtons is an internal command, sent by the manager itself when an issue whose
+	// Slack post shows webhook buttons is archived. It removes the buttons, which no longer work, from the post.
+	// It is never triggered directly by a user.
+	CommandActionRemoveArchivedButtons = CommandAction("remove_archived_buttons")
 )
 
 // Command represents a user-initiated action within Slack that the system needs to process.
@@ -48,6 +53,10 @@ type Command struct {
 	WebhookResult           *WebhookResultParams  `json:"webhookResult,omitempty"`
 	IncludeArchivedIssues   bool                  `json:"includeArchivedIssues"`
 	ExecuteWhenNoIssueFound bool                  `json:"executeWhenNoIssueFound"`
+
+	// Attempt is the attempt number of an internal command that is sent again after a retryable failure, starting at 1.
+	// Zero for commands that are never retried.
+	Attempt int `json:"attempt,omitempty"`
 
 	ack  func()
 	nack func()
@@ -136,6 +145,21 @@ func NewWebhookResultCommand(webhookCmd *Command, status WebhookOutcomeStatus) *
 	return cmd
 }
 
+// NewRemoveArchivedButtonsCommand returns a [CommandActionRemoveArchivedButtons] command for the Slack post of the
+// given (archived) issue, with the given attempt number (1 for the first attempt).
+func NewRemoveArchivedButtonsCommand(issue *Issue, attempt int) *Command {
+	cmd := NewCommand(issue.LastAlert.SlackChannelID, issue.SlackPostID, "", "", "", CommandActionRemoveArchivedButtons, nil)
+	cmd.IncludeArchivedIssues = true
+	cmd.Attempt = attempt
+
+	return cmd
+}
+
+// IsInternal returns true if the command is sent by the manager itself, rather than triggered by a user.
+func (c *Command) IsInternal() bool {
+	return c.Action == CommandActionWebhookResult || c.Action == CommandActionRemoveArchivedButtons
+}
+
 // Ack acknowledges the command message, indicating successful processing.
 // Any subsequent calls to Ack or Nack will have no effect.
 func (c *Command) Ack() {
@@ -158,9 +182,10 @@ func (c *Command) Nack() {
 	c.nack = nil
 }
 
-// DedupID generates a deduplication ID for the command based on its key attributes.
+// DedupID generates a deduplication ID for the command based on its key attributes. The Slack post ID is included,
+// since the manager may send commands for several posts at (nearly) the same time, e.g. when issues are archived.
 func (c *Command) DedupID() string {
-	return fmt.Sprintf("command::%s::%s::%s", c.SlackChannelID, c.Action, c.Timestamp.Format(time.RFC3339Nano))
+	return fmt.Sprintf("command::%s::%s::%s::%s", c.SlackChannelID, c.SlackPostID, c.Action, c.Timestamp.Format(time.RFC3339Nano))
 }
 
 // LogFields returns a map of key-value pairs representing the Command's important fields for logging purposes.
@@ -180,6 +205,10 @@ func (c *Command) LogFields() map[string]any {
 
 	if c.Parameters != nil {
 		fields["params"] = fmt.Sprintf("%v", c.Parameters)
+	}
+
+	if c.Attempt > 0 {
+		fields["attempt"] = c.Attempt
 	}
 
 	if c.WebhookResult != nil {

@@ -36,6 +36,9 @@ const (
 	WebhookSubmissionDispatchTimeout = 2 * time.Second
 )
 
+// archivedIssueButtonResponse is the reply to a click on a webhook button of an archived issue.
+const archivedIssueButtonResponse = "This issue has been archived, so its buttons no longer work."
+
 type IssueFinder interface {
 	FindIssueBySlackPost(ctx context.Context, channelID string, slackPostID string, includeArchived bool) *models.Issue
 }
@@ -541,10 +544,19 @@ func (c *interactiveController) handleIssueOptionsButtonRequest(ctx context.Cont
 // handleWebhookRequest handles a request to post to a webhook. It is triggered by an action button in a message.
 // It opens a modal view IF the user is allowed to perform this action.
 func (c *interactiveController) handleWebhookRequest(ctx context.Context, interaction slack.InteractionCallback, action *slack.BlockAction, logger types.Logger) {
-	issue := c.issueFinder.FindIssueBySlackPost(ctx, interaction.Channel.ID, interaction.Message.Timestamp, false)
+	// Archived issues are included, so that the user is told why the button no longer works. Buttons are removed from
+	// the posts of archived issues, but that may fail, or not have happened yet.
+	issue := c.issueFinder.FindIssueBySlackPost(ctx, interaction.Channel.ID, interaction.Message.Timestamp, true)
 
 	if issue == nil {
 		if err := c.apiClient.SendResponse(ctx, interaction.Channel.ID, interaction.ResponseURL, "ephemeral", "Sorry, but no active issue was found for this Slack message."); err != nil {
+			logger.Errorf("Failed to send interactive response: %s", err)
+		}
+		return
+	}
+
+	if issue.Archived {
+		if err := c.apiClient.SendResponse(ctx, interaction.Channel.ID, interaction.ResponseURL, "ephemeral", archivedIssueButtonResponse); err != nil {
 			logger.Errorf("Failed to send interactive response: %s", err)
 		}
 		return

@@ -439,6 +439,46 @@ func TestRateLimitGroups_EndToEnd(t *testing.T) {
 	})
 }
 
+func TestChatUpdateMessageNoWait(t *testing.T) {
+	t.Parallel()
+
+	t.Run("429 is returned without retrying, and signals the gate", func(t *testing.T) {
+		t.Parallel()
+
+		var calls atomic.Int32
+
+		c, metrics, gate := newRateLimitTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			writeRateLimited(w)
+		})
+		c.cfg.MaxAttemptsForRateLimitError = 10
+		c.cfg.MaxRateLimitErrorWaitTimeSeconds = 120
+
+		started := time.Now()
+
+		_, err := c.ChatUpdateMessageNoWait(context.Background(), "C1", slack.MsgOptionUpdate("1.1"), slack.MsgOptionText("x", false))
+		require.Error(t, err)
+		assert.True(t, IsRateLimitError(err))
+		assert.Equal(t, int32(1), calls.Load(), "not retried")
+		assert.Less(t, time.Since(started), time.Second, "no wait")
+		assert.Equal(t, int32(1), gate.signals.Load())
+		assert.Equal(t, 1, metrics.counter(slackAPIRateLimitedTotalMetric, "chat.update", RateLimitGroupWrite))
+	})
+
+	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+
+		c, _, _ := newRateLimitTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"channel":"C1","ts":"1.1"}`))
+		})
+
+		ts, err := c.ChatUpdateMessageNoWait(context.Background(), "C1", slack.MsgOptionUpdate("1.1"), slack.MsgOptionText("x", false))
+		require.NoError(t, err)
+		assert.Equal(t, "1.1", ts)
+	})
+}
+
 func TestGetChannelInfo_Caching(t *testing.T) {
 	t.Parallel()
 

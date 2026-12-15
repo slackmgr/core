@@ -987,6 +987,52 @@ func TestInteractiveController_handleWebhookRequest(t *testing.T) {
 		}
 	}
 
+	t.Run("archived issue replies that the buttons no longer work", func(t *testing.T) {
+		t.Parallel()
+
+		issue := newIssueWithWebhook(&types.Webhook{ID: webhookID, URL: "https://example.com/hook", AccessLevel: types.WebhookAccessLevelChannelMembers, SkipConfirmationDialog: true})
+		issue.Archived = true
+
+		issueFinder := &mockIssueFinder{}
+		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, true).Return(issue).Once()
+
+		apiClient := &mockSlackAPIClient{}
+		apiClient.On("SendResponse", mock.Anything, channelID, responseURL, "ephemeral", archivedIssueButtonResponse).Return(nil).Once()
+
+		queue := &mockFifoQueueProducer{}
+		logger := &mockLogger{}
+
+		controller := newInteractiveController(nil, apiClient, queue, issueFinder, logger, newTestManagerSettings())
+
+		controller.handleWebhookRequest(context.Background(), newInteraction(), &slack.BlockAction{ActionID: actionID, Value: webhookID}, logger)
+
+		issueFinder.AssertExpectations(t)
+		apiClient.AssertExpectations(t)
+		queue.AssertNotCalled(t, "Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		apiClient.AssertNotCalled(t, "OpenModal", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("unknown issue replies that no active issue was found", func(t *testing.T) {
+		t.Parallel()
+
+		issueFinder := &mockIssueFinder{}
+		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, true).Return(nil).Once()
+
+		apiClient := &mockSlackAPIClient{}
+		apiClient.On("SendResponse", mock.Anything, channelID, responseURL, "ephemeral", "Sorry, but no active issue was found for this Slack message.").Return(nil).Once()
+
+		queue := &mockFifoQueueProducer{}
+		logger := &mockLogger{}
+
+		controller := newInteractiveController(nil, apiClient, queue, issueFinder, logger, newTestManagerSettings())
+
+		controller.handleWebhookRequest(context.Background(), newInteraction(), &slack.BlockAction{ActionID: actionID, Value: webhookID}, logger)
+
+		issueFinder.AssertExpectations(t)
+		apiClient.AssertExpectations(t)
+		queue.AssertNotCalled(t, "Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
 	t.Run("skip confirmation dialog dispatches command without opening modal", func(t *testing.T) {
 		t.Parallel()
 
@@ -999,7 +1045,7 @@ func TestInteractiveController_handleWebhookRequest(t *testing.T) {
 		issue := newIssueWithWebhook(webhook)
 
 		issueFinder := &mockIssueFinder{}
-		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, false).Return(issue).Once()
+		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, true).Return(issue).Once()
 
 		apiClient := &mockSlackAPIClient{}
 		apiClient.On("GetUserInfo", mock.Anything, userID).Return(&slack.User{ID: userID, RealName: userName}, nil).Once()
@@ -1036,7 +1082,7 @@ func TestInteractiveController_handleWebhookRequest(t *testing.T) {
 		issue := newIssueWithWebhook(webhook)
 
 		issueFinder := &mockIssueFinder{}
-		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, false).Return(issue).Once()
+		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, true).Return(issue).Once()
 
 		apiClient := &mockSlackAPIClient{}
 		apiClient.On("GetUserInfo", mock.Anything, userID).Return(nil, errors.New("slack down")).Once()
@@ -1071,7 +1117,7 @@ func TestInteractiveController_handleWebhookRequest(t *testing.T) {
 		issue := newIssueWithWebhook(webhook)
 
 		issueFinder := &mockIssueFinder{}
-		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, false).Return(issue).Once()
+		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, true).Return(issue).Once()
 
 		apiClient := &mockSlackAPIClient{}
 		apiClient.On("GetUserInfo", mock.Anything, userID).Return(&slack.User{ID: userID, RealName: userName}, nil).Once()
@@ -1108,7 +1154,7 @@ func TestInteractiveController_handleWebhookRequest(t *testing.T) {
 		issue := newIssueWithWebhook(webhook)
 
 		issueFinder := &mockIssueFinder{}
-		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, false).Return(issue).Once()
+		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, true).Return(issue).Once()
 
 		apiClient := &mockSlackAPIClient{}
 		apiClient.On("OpenModal", mock.Anything, "trigger-123", mock.MatchedBy(func(req slack.ModalViewRequest) bool {
@@ -1145,7 +1191,7 @@ func TestInteractiveController_handleWebhookRequest(t *testing.T) {
 
 		issueFinder := &mockIssueFinder{}
 		// FindIssueBySlackPost is called on every click — both pass through to it before debounce check.
-		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, false).Return(issue).Twice()
+		issueFinder.On("FindIssueBySlackPost", mock.Anything, channelID, messageTs, true).Return(issue).Twice()
 
 		apiClient := &mockSlackAPIClient{}
 		// GetUserInfo and Send must run exactly once — the second click is debounced before reaching them.

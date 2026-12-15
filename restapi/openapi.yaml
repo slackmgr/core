@@ -1242,7 +1242,7 @@ components:
         displayMode:
           type: string
           enum: [always, open_issue, resolved_issue]
-          description: When the button is shown. Omit for `open_issue`. The API also accepts an empty string.
+          description: When the button is shown. Omit for `open_issue`. The API also accepts an empty string. Buttons are never shown once the issue is archived.
         payload:
           type: [object, 'null']
           maxProperties: 50

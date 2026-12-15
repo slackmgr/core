@@ -37,6 +37,23 @@ type stubSlackClient struct {
 
 	// singleIssueUpdates records the reasons of all UpdateSingleIssue calls.
 	singleIssueUpdates []string
+
+	// removeArchivedButtonsErr, if set, is returned by RemoveArchivedButtons. removedArchivedButtons records the
+	// Slack post IDs of all RemoveArchivedButtons calls, and removeArchivedButtonsDeadline whether the last call
+	// had a context deadline.
+	removeArchivedButtonsErr      error
+	removedArchivedButtons        []string
+	removeArchivedButtonsDeadline bool
+}
+
+func (s *stubSlackClient) RemoveArchivedButtons(ctx context.Context, issue *models.Issue) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.removedArchivedButtons = append(s.removedArchivedButtons, issue.SlackPostID)
+	_, s.removeArchivedButtonsDeadline = ctx.Deadline()
+
+	return s.removeArchivedButtonsErr
 }
 
 func (s *stubSlackClient) NotifyWebhookOutcome(_ context.Context, outcome *models.WebhookOutcome) {
@@ -81,6 +98,13 @@ func (s *stubSlackClient) Delete(_ context.Context, _ *models.Issue, _ string, _
 }
 
 func (s *stubSlackClient) DeletePost(_ context.Context, _, _ string) error { return nil }
+
+func (s *stubSlackClient) removedArchivedButtonPosts() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.removedArchivedButtons)
+}
 
 func (s *stubSlackClient) singleIssueUpdateReasons() []string {
 	s.mu.Lock()

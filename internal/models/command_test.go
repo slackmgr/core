@@ -284,14 +284,26 @@ func TestCommand_DedupID(t *testing.T) {
 
 		cmd := &Command{
 			SlackChannelID: "C12345",
+			SlackPostID:    "1700000000.000100",
 			Action:         CommandActionResolveIssue,
 			Timestamp:      timestamp,
 		}
 
 		dedupID := cmd.DedupID()
 
-		expected := "command::C12345::resolve_issue::2024-01-15T10:30:00Z"
+		expected := "command::C12345::1700000000.000100::resolve_issue::2024-01-15T10:30:00Z"
 		assert.Equal(t, expected, dedupID)
+	})
+
+	t.Run("different Slack posts produce different dedup IDs", func(t *testing.T) {
+		t.Parallel()
+
+		timestamp := time.Date(2024, 1, 15, 10, 30, 0, 0, time.UTC)
+
+		cmd1 := &Command{SlackChannelID: "C12345", SlackPostID: "1.1", Action: CommandActionRemoveArchivedButtons, Timestamp: timestamp}
+		cmd2 := &Command{SlackChannelID: "C12345", SlackPostID: "1.2", Action: CommandActionRemoveArchivedButtons, Timestamp: timestamp}
+
+		assert.NotEqual(t, cmd1.DedupID(), cmd2.DedupID())
 	})
 
 	t.Run("different timestamps produce different dedup IDs", func(t *testing.T) {
@@ -314,6 +326,38 @@ func TestCommand_DedupID(t *testing.T) {
 
 		assert.NotEqual(t, cmd1.DedupID(), cmd2.DedupID())
 	})
+}
+
+func TestNewRemoveArchivedButtonsCommand(t *testing.T) {
+	t.Parallel()
+
+	issue := &Issue{SlackPostID: "1700000000.000100", LastAlert: &Alert{Alert: types.Alert{SlackChannelID: "C12345"}}}
+
+	cmd := NewRemoveArchivedButtonsCommand(issue, 2)
+
+	assert.Equal(t, CommandActionRemoveArchivedButtons, cmd.Action)
+	assert.Equal(t, "C12345", cmd.SlackChannelID)
+	assert.Equal(t, "1700000000.000100", cmd.SlackPostID)
+	assert.True(t, cmd.IncludeArchivedIssues, "the command applies to archived issues")
+	assert.Equal(t, 2, cmd.Attempt)
+	assert.False(t, cmd.ExecuteWhenNoIssueFound)
+	assert.Empty(t, cmd.UserID)
+	assert.False(t, cmd.Timestamp.IsZero())
+}
+
+func TestCommand_IsInternal(t *testing.T) {
+	t.Parallel()
+
+	internal := []CommandAction{CommandActionWebhookResult, CommandActionRemoveArchivedButtons}
+	user := []CommandAction{CommandActionResolveIssue, CommandActionTerminateIssue, CommandActionWebhook, CommandActionMoveIssue}
+
+	for _, action := range internal {
+		assert.True(t, (&Command{Action: action}).IsInternal(), action)
+	}
+
+	for _, action := range user {
+		assert.False(t, (&Command{Action: action}).IsInternal(), action)
+	}
 }
 
 func TestCommand_LogFields(t *testing.T) {

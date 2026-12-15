@@ -283,20 +283,14 @@ func (c *SlackAPIClient) ListBotMessages(ctx context.Context, channelID string, 
 }
 
 func (c *SlackAPIClient) ChatUpdateMessage(ctx context.Context, channelID string, options ...slack.MsgOption) (string, error) {
-	if err := c.checkConnected(); err != nil {
-		return "", err
-	}
+	return c.chatUpdateMessage(ctx, channelID, callPolicy{}, options...)
+}
 
-	action := "chat.update"
-
-	f := func(ctx context.Context) (string, any, error) {
-		_, ts, _, err := c.api.SendMessageContext(ctx, channelID, options...)
-		return ts, nil, err
-	}
-
-	ts, _, err := callAPI(ctx, c, c.logger.WithField("channel_id", channelID), action, f)
-
-	return ts, err
+// ChatUpdateMessageNoWait is like [SlackAPIClient.ChatUpdateMessage], but never waits for rate limits: a 429 is
+// returned without retrying (it still signals the rate limit gate). Use it for low-priority updates, which must not
+// hold the channel lock while waiting for a rate limit. Transient errors are still retried, within the context deadline.
+func (c *SlackAPIClient) ChatUpdateMessageNoWait(ctx context.Context, channelID string, options ...slack.MsgOption) (string, error) {
+	return c.chatUpdateMessage(ctx, channelID, callPolicy{failFast: true}, options...)
 }
 
 func (c *SlackAPIClient) ChatDeleteMessage(ctx context.Context, channelID string, ts string) error {
@@ -809,7 +803,8 @@ type callPolicy struct {
 	outcomeUnknown func(error) bool
 
 	// failFast makes a lookup method fail immediately (instead of waiting) if it is backing off after a 429,
-	// and return a 429 without retrying. Used when a stale cached value can be served instead.
+	// and return a 429 without retrying. Used when a stale cached value can be served instead, or for low-priority
+	// writes that must not wait (see [SlackAPIClient.ChatUpdateMessageNoWait]).
 	failFast bool
 }
 
@@ -1025,4 +1020,21 @@ func loggableResponse(action string, v any) any {
 	}
 
 	return nil
+}
+
+func (c *SlackAPIClient) chatUpdateMessage(ctx context.Context, channelID string, policy callPolicy, options ...slack.MsgOption) (string, error) {
+	if err := c.checkConnected(); err != nil {
+		return "", err
+	}
+
+	action := "chat.update"
+
+	f := func(ctx context.Context) (string, any, error) {
+		_, ts, _, err := c.api.SendMessageContext(ctx, channelID, options...)
+		return ts, nil, err
+	}
+
+	ts, _, err := callAPIWithPolicy(ctx, c, c.logger.WithField("channel_id", channelID), action, policy, f)
+
+	return ts, err
 }
