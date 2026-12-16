@@ -18,11 +18,13 @@ func newHandoffTestIssue(t *testing.T) *models.Issue {
 	t.Helper()
 
 	alert, _, _ := newTestAlertFromData(t, types.Alert{
-		SlackChannelID: dmTestChannel,
-		CorrelationID:  "corr-123",
-		Header:         "header",
-		Severity:       types.AlertError,
-		Timestamp:      time.Now(),
+		SlackChannelID:       dmTestChannel,
+		CorrelationID:        "corr-123",
+		Header:               "header",
+		Severity:             types.AlertError,
+		Timestamp:            time.Now(),
+		IssueFollowUpEnabled: true,
+		AutoResolveSeconds:   3600,
 	})
 	alert.OriginalSlackChannelID = dmTestChannel
 	alert.HandoffChannelID = dmTestAlertsChan
@@ -105,6 +107,24 @@ func TestChannelManager_Handoff(t *testing.T) {
 
 		issue := newHandoffTestIssue(t)
 		issue.LastAlert.Severity = types.AlertResolved
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), issue, newHandoffCmd(), &mockLogger{})
+
+		require.NoError(t, err)
+		assert.Empty(t, calls)
+		assert.Empty(t, slackClient.handoffNotices)
+		assert.Equal(t, dmTestChannel, issue.LastAlert.SlackChannelID)
+	})
+
+	t.Run("issue without follow-up is skipped", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		cm, slackClient := newHandoffTestChannelManager(t, &calls)
+
+		issue := newHandoffTestIssue(t)
+		issue.LastAlert.IssueFollowUpEnabled = false
 
 		_, err := cm.handleMoveIssueCmd(context.Background(), issue, newHandoffCmd(), &mockLogger{})
 

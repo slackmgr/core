@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Manager: the handoff button was shown on direct message issues without `issueFollowUpEnabled`. Such issues are fire-and-forget, and archived 30 seconds after the alert is received, so a click after that only replied that the issue could no longer be handed off. The handoff now requires follow-up: the button, the click and the handoff command all check it
+
 ## [0.42.0] - 2026-12-16
 
 ### Added

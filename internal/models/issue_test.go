@@ -1837,7 +1837,7 @@ func TestIssue_Handoff(t *testing.T) {
 
 	newIssue := func() *Issue {
 		alert := &Alert{
-			Alert:                  types.Alert{SlackChannelID: "D1", Header: "h", Severity: types.AlertError, CorrelationID: "corr", Timestamp: time.Now()},
+			Alert:                  types.Alert{SlackChannelID: "D1", Header: "h", Severity: types.AlertError, CorrelationID: "corr", Timestamp: time.Now(), IssueFollowUpEnabled: true, AutoResolveSeconds: 3600},
 			OriginalSlackChannelID: "D1",
 			HandoffChannelID:       "C1",
 		}
@@ -1857,6 +1857,7 @@ func TestIssue_Handoff(t *testing.T) {
 		{name: "disabled", modify: func(i *Issue) { i.LastAlert.Handoff = &types.Handoff{Disabled: true} }},
 		{name: "button text only", modify: func(i *Issue) { i.LastAlert.Handoff = &types.Handoff{ButtonText: "Go"} }, wantCan: true},
 		{name: "resolved", modify: func(i *Issue) { i.LastAlert.Severity = types.AlertResolved }},
+		{name: "follow-up disabled", modify: func(i *Issue) { i.LastAlert.IssueFollowUpEnabled = false }},
 		{name: "archived", modify: func(i *Issue) { i.Archived = true }},
 		{
 			name:           "handed off",

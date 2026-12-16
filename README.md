@@ -85,7 +85,7 @@ Issues in direct messages work like issues in channels, with these differences:
 
 #### Handing off direct message issues
 
-The team that sends an alert to a person often wants to follow up. An alert routed to a recipient that also has a `routeKey` gets a button in the direct message ("Move to team channel" by default) that lets the recipient **hand off** the issue to the channel that the route key and alert type map to: the same channel the alert would reach without a recipient key. After a confirmation, the issue is moved to that channel, like a regular move:
+The team that sends an alert to a person often wants to follow up. An alert routed to a recipient that also has a `routeKey`, and has `issueFollowUpEnabled` set, gets a button in the direct message ("Move to team channel" by default) that lets the recipient **hand off** the issue to the channel that the route key and alert type map to: the same channel the alert would reach without a recipient key. After a confirmation, the issue is moved to that channel, like a regular move:
 
 - **One-way:** a handed off issue cannot be moved back to the direct message, or on to another channel (by a Slack user or an escalation)
 - **Later alerts** with the same correlation ID follow the issue to the channel. When the issue is archived, the handoff ends: a new issue with the same correlation ID starts in the direct message again
@@ -93,6 +93,7 @@ The team that sends an alert to a person often wants to follow up. An alert rout
 - **Admin rights:** in the channel, the channel's admin rules apply, so the recipient may no longer be an admin of the issue
 - **Target channel:** the API looks up the channel for each alert, with the routing rules (match-all rules are skipped, so no rule match means no button), and passes it to the manager with the alert. If channel authorization is enabled, and the caller may not send alerts to the channel, the alert is still accepted, but without the button. The manager checks when the button is clicked that the app is a member of the channel
 - **Configuration:** the button text is set by `ManagerSettings.HandoffButtonText`, and per alert by `handoff.buttonText` (at most 25 characters). `handoff.disabled` turns the handoff off for the alert. The button is not shown once the issue is resolved or archived
+- **Follow-up required:** alerts without `issueFollowUpEnabled` are fire-and-forget: their issues are archived 30 seconds after the alert is received, so they get no button
 
 Handoffs are processed as `move_issue` commands, and recorded as `issue.moved` insights events with the reason `handoff`.
 

@@ -17,10 +17,11 @@ import (
 
 const handoffTestPostTs = "1700000000.000100"
 
-// newHandoffControllerTestIssue returns an open issue in dmChannel that can be handed off to dmTeamChannel.
+// newHandoffControllerTestIssue returns an open issue with follow-up in dmChannel that can be handed off to
+// dmTeamChannel.
 func newHandoffControllerTestIssue() *models.Issue {
 	alert := &models.Alert{
-		Alert:                  types.Alert{SlackChannelID: dmChannel, Header: "h", Severity: types.AlertError, CorrelationID: "corr", Timestamp: time.Now()},
+		Alert:                  types.Alert{SlackChannelID: dmChannel, Header: "h", Severity: types.AlertError, CorrelationID: "corr", Timestamp: time.Now(), IssueFollowUpEnabled: true, AutoResolveSeconds: 3600},
 		OriginalSlackChannelID: dmChannel,
 		HandoffChannelID:       dmTeamChannel,
 	}
@@ -107,6 +108,16 @@ func TestInteractiveController_handleHandoffRequest(t *testing.T) {
 			issue: func() *models.Issue {
 				issue := newHandoffControllerTestIssue()
 				issue.LastAlert.Severity = types.AlertResolved
+
+				return issue
+			},
+			wantResponse: "Sorry, but this issue can no longer be handed off.",
+		},
+		{
+			name: "issue without follow-up", userID: dmUser,
+			issue: func() *models.Issue {
+				issue := newHandoffControllerTestIssue()
+				issue.LastAlert.IssueFollowUpEnabled = false
 
 				return issue
 			},

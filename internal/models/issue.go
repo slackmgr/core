@@ -549,10 +549,12 @@ func (issue *Issue) RegisterMoveRequest(reason MoveIssueReason, user, newChannel
 
 // CanBeHandedOff returns true if the issue can be handed off from its direct message to the channel of its route key
 // (see [types.Handoff]): the last alert has a handoff channel (set by the API for alerts routed to a recipient),
-// the handoff is not disabled, and the issue has not been moved, and is neither resolved nor archived.
+// the handoff is not disabled, the alert has follow-up enabled, and the issue has not been moved, and is neither
+// resolved nor archived. Issues without follow-up are fire-and-forget, and archived shortly after the alert is
+// received (see fireAndForgetArchiveDelay), so they are never offered a handoff.
 func (issue *Issue) CanBeHandedOff() bool {
 	return issue.LastAlert.HandoffChannelID != "" && !issue.LastAlert.Handoff.IsDisabled() &&
-		!issue.IsMoved && !issue.Archived && !issue.IsResolved()
+		issue.LastAlert.IssueFollowUpEnabled && !issue.IsMoved && !issue.Archived && !issue.IsResolved()
 }
 
 // IsHandedOff returns true if the issue was handed off from a direct message (see [types.Handoff]). Handed off

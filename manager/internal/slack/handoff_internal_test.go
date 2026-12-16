@@ -16,9 +16,10 @@ import (
 
 const handoffTestChannel = "C0HANDOFF01"
 
-// newHandoffTestIssue returns an open issue in a direct message that can be handed off to handoffTestChannel.
+// newHandoffTestIssue returns an open issue with follow-up in a direct message that can be handed off to
+// handoffTestChannel.
 func newHandoffTestIssue() *models.Issue {
-	issue := newUpdateTestIssue("a", "ts-a")
+	issue := newUpdateTestIssue("a", "ts-a") // Has follow-up enabled
 	issue.LastAlert.SlackChannelID = "D0123456789"
 	issue.LastAlert.OriginalSlackChannelID = "D0123456789"
 	issue.LastAlert.HandoffChannelID = handoffTestChannel
@@ -60,6 +61,7 @@ func TestClient_GetHandoffButton(t *testing.T) {
 			"no handoff channel": func(issue *models.Issue) { issue.LastAlert.HandoffChannelID = "" },
 			"disabled":           func(issue *models.Issue) { issue.LastAlert.Handoff = &types.Handoff{Disabled: true} },
 			"resolved":           func(issue *models.Issue) { issue.LastAlert.Severity = types.AlertResolved },
+			"follow-up disabled": func(issue *models.Issue) { issue.LastAlert.IssueFollowUpEnabled = false },
 			"archived":           func(issue *models.Issue) { issue.Archived = true },
 			"handed off": func(issue *models.Issue) {
 				issue.RegisterMoveRequest(models.MoveIssueReasonHandoff, "user", handoffTestChannel, "team")

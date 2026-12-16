@@ -1362,8 +1362,9 @@ components:
       type: [object, 'null']
       description: |
         The handoff of the issue from a direct message. An alert routed to a user by `recipientKey`, that also
-        has a `routeKey`, gets a button that lets the recipient hand the issue off to the channel that the route
-        key and alert type map to (match-all rules excluded). The issue moves to that channel for good: it
+        has a `routeKey` and `issueFollowUpEnabled`, gets a button that lets the recipient hand the issue off to
+        the channel that the route key and alert type map to (match-all rules excluded). Alerts without
+        follow-up are archived shortly after they are received, so they get no button. The issue moves to that channel for good: it
         cannot be moved back, or on to another channel. If the caller may not send alerts to that channel, the
         alert is still accepted, without the button. Omit for the default button text.
       properties:
