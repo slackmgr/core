@@ -638,9 +638,9 @@ func (c *Client) DeletePost(ctx context.Context, channelID, ts string) error {
 // [types.Handoff]), telling that the user handed it off to the channel the issue is in now. The message is a plain
 // bot message without issue post metadata, so it is never mistaken for an issue post.
 func (c *Client) PostHandoffNotice(ctx context.Context, issue *models.Issue, directMessageChannelID, userID string) error {
-	title := issue.LastAlert.Header
+	title := handoffNoticeTitle(issue.LastAlert.Header)
 	if title == "" {
-		title = issue.LastAlert.FallbackText
+		title = handoffNoticeTitle(issue.LastAlert.FallbackText)
 	}
 
 	text := fmt.Sprintf(":outbox_tray: <@%s> handed off this issue to <#%s>", userID, issue.LastAlert.SlackChannelID)
@@ -660,6 +660,13 @@ func (c *Client) PostHandoffNotice(ctx context.Context, issue *models.Issue, dir
 	}
 
 	return nil
+}
+
+// handoffNoticeTitle returns the title of a handoff notice (see [Client.PostHandoffNotice]): the alert header or
+// fallback text without the :status: placeholder, with whitespace collapsed. The placeholder is removed rather than
+// replaced with the status emoji, since the notice is never updated, and the emoji would go stale.
+func handoffNoticeTitle(title string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(title, ":status:", "")), " ")
 }
 
 // escapeMrkdwn escapes the control characters of Slack mrkdwn (&, < and >), so that the text is shown as is, and any

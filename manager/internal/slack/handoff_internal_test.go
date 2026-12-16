@@ -128,6 +128,49 @@ func TestClient_PostHandoffNotice(t *testing.T) {
 		assert.Equal(t, ":outbox_tray: <@U1> handed off this issue to <#"+handoffTestChannel+">", api.posts[0])
 	})
 
+	t.Run(":status: placeholder is removed from the title", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name         string
+			header       string
+			fallbackText string
+			wantTitle    string
+		}{
+			{name: "placeholder first", header: ":status: Disk full", wantTitle: "*Disk full*"},
+			{name: "placeholder only uses the fallback text", header: ":status:", fallbackText: ":status: Disk full", wantTitle: "*Disk full*"},
+			{name: "placeholder only, without fallback text", header: ":status:"},
+			{name: "placeholder only in both", header: ":status:", fallbackText: " :status: "},
+			{name: "placeholder in the middle", header: "Disk :status:  full\tnow", wantTitle: "*Disk full now*"},
+			{name: "fallback text with placeholder", fallbackText: ":status: Disk full", wantTitle: "*Disk full*"},
+			{name: "repeated placeholders", header: ":status::status: Disk full :status:", wantTitle: "*Disk full*"},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				api := &fakeSlackAPI{}
+				c := newUpdateTestClient(t, api)
+
+				issue := newHandoffTestIssue()
+				issue.LastAlert.Header = tt.header
+				issue.LastAlert.FallbackText = tt.fallbackText
+				issue.RegisterMoveRequest(models.MoveIssueReasonHandoff, "user", handoffTestChannel, "team")
+
+				require.NoError(t, c.PostHandoffNotice(context.Background(), issue, "D0123456789", "U1"))
+				require.Len(t, api.posts, 1)
+
+				if tt.wantTitle == "" {
+					assert.Equal(t, ":outbox_tray: <@U1> handed off this issue to <#"+handoffTestChannel+">", api.posts[0])
+					return
+				}
+
+				assert.Equal(t, ":outbox_tray: <@U1> handed off "+tt.wantTitle+" to <#"+handoffTestChannel+">", api.posts[0])
+			})
+		}
+	})
+
 	t.Run("post error", func(t *testing.T) {
 		t.Parallel()
 
