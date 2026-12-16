@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Handoffs are recorded as `issue.moved` insights events with the reason `handoff`
 
 ### Changed
-- Requires `github.com/slackmgr/types` with `Alert.Handoff` (next release)
+- Bump `github.com/slackmgr/types` to v0.22.0 (`Alert.Handoff`)
 
 ## [0.41.0] - 2026-12-16
 
