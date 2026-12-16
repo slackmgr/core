@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -86,7 +87,7 @@ func newClientClosedTestServer(t *testing.T) (*Server, *mockFifoQueueProducer, *
 	server.metrics = metrics
 
 	engine := gin.New()
-	engine.Use(server.jsonLogMiddleware())
+	engine.Use(server.requestLogMiddleware(true))
 	server.registerRoutes(engine)
 
 	return server, queue, channelInfo, logger, metrics, engine
@@ -145,14 +146,12 @@ func TestServer_HandleAlerts_ClientClosedRequest(t *testing.T) {
 		assert.Equal(t, statusClientClosedRequest, w.Code)
 		assert.Empty(t, logger.errorEntries())
 
-		failed := logger.find("Request failed, the client closed the connection")
-		require.NotNil(t, failed)
-		assert.Equal(t, "debug", failed.level)
-
-		request := logger.find("Request")
+		request := logger.find("Client closed request")
 		require.NotNil(t, request)
-		assert.Equal(t, "info", request.level)
+		assert.Equal(t, "debug", request.level)
 		assert.Equal(t, statusClientClosedRequest, request.fields["status"])
+		assert.Equal(t, rejectReasonClientClosedRequest, request.fields["reason"])
+		assert.Contains(t, request.fields["error"], "context canceled")
 
 		assert.InDelta(t, 1.0, metrics.counter(alertsRejectedTotalMetric, rejectReasonClientClosedRequest), 0)
 		assert.InDelta(t, 0.0, metrics.counter(alertsRejectedTotalMetric, rejectReasonQueueError), 0)
@@ -171,7 +170,7 @@ func TestServer_HandleAlerts_ClientClosedRequest(t *testing.T) {
 		channelInfo.On("MapChannelNameToIDIfNeeded", "C123").Return("C123")
 		channelInfo.On("GetChannelInfo", mock.Anything, "C123").
 			Run(func(mock.Arguments) { cancel() }).
-			Return(nil, fmt.Errorf("Post \"https://slack.com/api/conversations.info\": %w", context.Canceled))
+			Return(nil, &url.Error{Op: "Post", URL: "https://slack.com/api/conversations.info", Err: context.Canceled})
 
 		w := postAlertsWithContext(t, ctx, engine)
 
@@ -195,7 +194,7 @@ func TestServer_HandleAlerts_ClientClosedRequest(t *testing.T) {
 		w := postAlertsWithContext(t, t.Context(), engine)
 
 		assert.Equal(t, http.StatusInternalServerError, w.Code)
-		assert.ElementsMatch(t, []string{"Request failed", "Request"}, logger.errorEntries())
+		assert.Equal(t, []string{"Failed to queue alert"}, logger.errorEntries())
 		assert.InDelta(t, 1.0, metrics.counter(alertsRejectedTotalMetric, rejectReasonQueueError), 0)
 		assert.InDelta(t, 0.0, metrics.counter(alertsRejectedTotalMetric, rejectReasonClientClosedRequest), 0)
 
@@ -270,7 +269,7 @@ func TestServer_Auth_ClientClosedRequest(t *testing.T) {
 	}))
 
 	engine := gin.New()
-	engine.Use(server.jsonLogMiddleware())
+	engine.Use(server.requestLogMiddleware(true))
 	server.registerRoutes(engine)
 
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/mappings", nil)
@@ -284,7 +283,8 @@ func TestServer_Auth_ClientClosedRequest(t *testing.T) {
 	assert.InDelta(t, 1.0, metrics.counter(httpAuthRequestsMetric, authResultClientClosed), 0)
 	assert.InDelta(t, 0.0, metrics.counter(httpAuthRequestsMetric, authResultError), 0)
 
-	entry := logger.find("Request authentication failed, the client closed the connection")
+	entry := logger.find("Client closed request")
 	require.NotNil(t, entry)
 	assert.Equal(t, "debug", entry.level)
+	assert.Equal(t, authResultClientClosed, entry.fields["auth_result"])
 }

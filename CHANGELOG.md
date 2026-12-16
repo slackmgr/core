@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- REST API: each request is logged once, with a constant message that says what happened, instead of a generic `Request` line plus a separate line where the error occurred. A failed request logged two errors (e.g. "Request failed" and "Request", or "Request authentication failed" and "Request", or "Panic recovered" and "Request"), neither with all the details. See README "Request Log" for the messages
+  - Messages: `Request completed`, `Request rejected` (4xx, with the rejection reason in `reason`), and for server errors a message by cause, e.g. `Failed to queue alert`, `Slack channel lookup failed`, `Authentication failed`, `Panic recovered`, `Request timed out`, with `Request failed` for other server errors
+  - The error is in the field `error` (was `errors`, and not set by the API itself). New fields: `reason`, `auth_result`, `stack` and `error_report_error`
+  - A client error report that cannot be queued is logged with the request (`error_report_error`), instead of as a separate "Failed to queue client error alert" error
+  - A broken pipe or connection reset while writing the response is logged at debug level as `Client closed request`, instead of as a "Connection error" error
+  - Without `LogJSON`, gin's text logger still logs every request, and the injected logger now logs the requests that did not complete, with the same messages
+
 ### Fixed
 - REST API: a request whose client closed the connection before the response was logged as a server error, twice ("Request failed" and the request log, both with status 500), and reported to the error report channel (`ErrorReportChannelID`), whose send also failed. Whichever step was running failed with `context canceled`: queuing the alerts, the channel lookup, the recipient resolver, the channel authorizer or the authenticator. Such requests now get status 499 (client closed request), which the client never receives, are logged at debug level, and are not reported. A `context.Canceled` error while the request context is still live stays a server error
   - The rejected alerts are counted as `alerts_rejected_total{reason="client_closed_request"}`, and authentication failures as `http_auth_requests_total{result="client_closed_request"}`

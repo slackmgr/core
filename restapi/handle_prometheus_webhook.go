@@ -25,7 +25,7 @@ func (s *Server) handlePrometheusWebhook(c *gin.Context) {
 	if c.Request.ContentLength == 0 {
 		err := errors.New("missing POST body")
 		s.rejectAlerts(rejectReasonInvalidBody)
-		s.writeErrorResponse(c, err, http.StatusBadRequest, nil)
+		s.writeErrorResponse(c, err, http.StatusBadRequest, rejectReasonInvalidBody, nil)
 		return
 	}
 
@@ -33,7 +33,7 @@ func (s *Server) handlePrometheusWebhook(c *gin.Context) {
 	if err != nil {
 		err = fmt.Errorf("failed to read POST body: %w", err)
 		s.rejectAlerts(rejectReasonInvalidBody)
-		s.writeErrorResponse(c, err, http.StatusInternalServerError, nil)
+		s.writeErrorResponse(c, err, http.StatusInternalServerError, rejectReasonInvalidBody, nil)
 		return
 	}
 
@@ -44,14 +44,14 @@ func (s *Server) handlePrometheusWebhook(c *gin.Context) {
 	if err := json.Unmarshal(body, &webhook); err != nil {
 		err = fmt.Errorf("failed to decode POST body: %w", err)
 		s.rejectAlerts(rejectReasonInvalidBody)
-		s.writeErrorResponse(c, err, http.StatusBadRequest, nil)
+		s.writeErrorResponse(c, err, http.StatusBadRequest, rejectReasonInvalidBody, nil)
 		return
 	}
 
 	if len(webhook.Alerts) == 0 {
 		err = errors.New("prometheus alert list is empty")
 		s.rejectAlerts(rejectReasonEmptyRequest)
-		s.writeErrorResponse(c, err, http.StatusBadRequest, nil)
+		s.writeErrorResponse(c, err, http.StatusBadRequest, rejectReasonEmptyRequest, nil)
 		return
 	}
 

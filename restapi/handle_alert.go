@@ -35,7 +35,7 @@ func (s *Server) handleAlerts(c *gin.Context) {
 	if c.Request.ContentLength == 0 {
 		err := errors.New("missing POST body")
 		s.rejectAlerts(rejectReasonInvalidBody)
-		s.writeErrorResponse(c, err, http.StatusBadRequest, nil)
+		s.writeErrorResponse(c, err, http.StatusBadRequest, rejectReasonInvalidBody, nil)
 		return
 	}
 
@@ -43,7 +43,7 @@ func (s *Server) handleAlerts(c *gin.Context) {
 	if err != nil {
 		err = fmt.Errorf("failed to read POST body: %w", err)
 		s.rejectAlerts(rejectReasonInvalidBody)
-		s.writeErrorResponse(c, err, http.StatusInternalServerError, nil)
+		s.writeErrorResponse(c, err, http.StatusInternalServerError, rejectReasonInvalidBody, nil)
 		return
 	}
 
@@ -53,7 +53,7 @@ func (s *Server) handleAlerts(c *gin.Context) {
 	if err != nil {
 		err = fmt.Errorf("failed to parse POST body: %w", err)
 		s.rejectAlerts(rejectReasonInvalidBody)
-		s.writeErrorResponse(c, err, http.StatusBadRequest, nil)
+		s.writeErrorResponse(c, err, http.StatusBadRequest, rejectReasonInvalidBody, nil)
 		return
 	}
 
@@ -70,7 +70,7 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 	if len(alerts) == 0 {
 		err := errors.New("request contains no alerts")
 		s.rejectAlerts(rejectReasonEmptyRequest)
-		s.writeErrorResponse(c, err, http.StatusBadRequest, nil)
+		s.writeErrorResponse(c, err, http.StatusBadRequest, rejectReasonEmptyRequest, nil)
 		return
 	}
 
@@ -96,7 +96,7 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 			s.rejectAlerts(reason, pending...)
 		}
 
-		s.writeErrorResponse(c, err, statusCode, alert)
+		s.writeErrorResponse(c, err, statusCode, reason, alert)
 	}
 
 	s.applyClientBinding(c, alerts)
@@ -355,21 +355,21 @@ func (s *Server) handleAlertsTest(c *gin.Context) {
 	// ContentLength == -1 means chunked encoding (unknown length), which is valid.
 	if c.Request.ContentLength == 0 {
 		err := errors.New("missing POST body")
-		s.writeErrorResponse(c, err, http.StatusBadRequest, nil)
+		s.writeErrorResponse(c, err, http.StatusBadRequest, rejectReasonInvalidBody, nil)
 		return
 	}
 
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		err = fmt.Errorf("failed to read POST body: %w", err)
-		s.writeErrorResponse(c, err, http.StatusInternalServerError, nil)
+		s.writeErrorResponse(c, err, http.StatusInternalServerError, rejectReasonInvalidBody, nil)
 		return
 	}
 
 	alerts, err := parseAlertInput(body)
 	if err != nil {
 		err = fmt.Errorf("failed to parse POST body: %w", err)
-		s.writeErrorResponse(c, err, http.StatusBadRequest, nil)
+		s.writeErrorResponse(c, err, http.StatusBadRequest, rejectReasonInvalidBody, nil)
 		return
 	}
 
@@ -377,19 +377,19 @@ func (s *Server) handleAlertsTest(c *gin.Context) {
 
 	recipientRouted, err := s.setSlackChannelID(c.Request.Context(), c, alerts...)
 	if err != nil {
-		s.writeErrorResponse(c, err, routingErrorStatus(err), nil)
+		s.writeErrorResponse(c, err, routingErrorStatus(err), "", nil)
 		return
 	}
 
 	if alert, err := s.authorizeAlertChannels(c, alerts, recipientRouted); err != nil {
-		s.writeErrorResponse(c, err, channelAuthorizationStatus(err), alert)
+		s.writeErrorResponse(c, err, channelAuthorizationStatus(err), "", alert)
 		return
 	}
 
 	body, err = json.Marshal(alerts)
 	if err != nil {
 		err = fmt.Errorf("failed to marshal POST body: %w", err)
-		s.writeErrorResponse(c, err, http.StatusInternalServerError, nil)
+		s.writeErrorResponse(c, err, http.StatusInternalServerError, "", nil)
 		return
 	}
 

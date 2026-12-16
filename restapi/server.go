@@ -454,9 +454,11 @@ func (s *Server) newEngine() *gin.Engine {
 	// Add global metrics middleware.
 	engine.Use(s.metricsMiddleware())
 
-	// Add logging middleware. Custom JSON if configured, otherwise the default stdout logger.
+	// Add logging middleware, which logs each request once. With JSON logs, all requests are logged with the
+	// injected logger. Otherwise, gin's default logger logs all requests to stdout, and the injected logger only
+	// the requests that did not complete (status 400 and above, and requests whose client closed the connection).
 	if s.cfg.LogJSON {
-		engine.Use(s.jsonLogMiddleware()) // Custom JSON logger
+		engine.Use(s.requestLogMiddleware(true))
 
 		gin.DebugPrintFunc = func(format string, args ...any) {
 			s.logger.Debugf("gin: "+format, args...)
@@ -466,7 +468,7 @@ func (s *Server) newEngine() *gin.Engine {
 			s.logger.Debugf("gin: %s %s --> %s (%d handlers)", httpMethod, absolutePath, handlerName, nuHandlers)
 		}
 	} else {
-		engine.Use(gin.Logger()) // Default logger
+		engine.Use(gin.Logger(), s.requestLogMiddleware(false))
 	}
 
 	// Add recovery middleware to recover from any panics and write a 500 if there was one.
@@ -674,25 +676,30 @@ func (s *Server) runRawAlertConsumer(ctx context.Context, consumer FifoQueueCons
 	return errg.Wait()
 }
 
-// writeErrorResponse logs a failed request and writes the error response. Server errors (5xx) are logged at error
-// level, and all errors except rate limiting (429) are reported to the error report channel, if one is configured.
+// writeErrorResponse writes the error response of a failed request, and reports the error to the error report
+// channel, if one is configured (except rate limiting, 429). It does not log: the error and reason are added to the
+// request, and logged once by [Server.requestLogMiddleware], at error level for server errors (5xx). If reason is
+// empty, the rejection reason carried by err is used, if any.
 //
 // A request that failed because the client closed the connection (see [clientClosedRequest]) is not a server error:
-// it gets the status 499, is logged at debug level, and is not reported, whatever statusCode is.
-func (s *Server) writeErrorResponse(c *gin.Context, err error, statusCode int, alert *types.Alert) {
-	if clientClosedRequest(c, err) {
-		s.logger.WithField("error", err.Error()).Debug("Request failed, the client closed the connection")
-		c.JSON(statusClientClosedRequest, errorResponse{Error: "Client closed request"})
+// it gets the status 499 and is not reported, whatever statusCode is.
+func (s *Server) writeErrorResponse(c *gin.Context, err error, statusCode int, reason string, alert *types.Alert) {
+	_ = c.Error(err)
 
+	if reason == "" {
+		reason = rejectReasonOf(err, "")
+	}
+
+	requestLogOf(c).reason = reason
+
+	if clientClosedRequest(c, err) {
+		c.JSON(statusClientClosedRequest, errorResponse{Error: "Client closed request"})
 		return
 	}
 
 	errorMsg := err.Error()
 
-	if statusCode < 500 {
-		s.logger.WithField("error", err.Error()).Info("Request failed")
-	} else {
-		s.logger.WithField("error", err.Error()).Error("Request failed")
+	if statusCode >= http.StatusInternalServerError {
 		errorMsg = "Internal server error"
 	}
 
@@ -709,8 +716,9 @@ func (s *Server) writeErrorResponse(c *gin.Context, err error, statusCode int, a
 
 		alert := s.createClientErrorAlert(err, statusCode, debugFields, targetChannel)
 
+		// Logged with the request, so that a queue outage does not log a second error for each request.
 		if err := s.queueAlert(c.Request.Context(), alert); err != nil {
-			s.logger.Errorf("Failed to queue client error alert: %s", err)
+			requestLogOf(c).errorReportError = err.Error()
 		}
 	}
 }
@@ -887,52 +895,6 @@ func (s *Server) debugLogRequest(c *gin.Context, body []byte) {
 	s.logger.WithField("body", string(body)).Debugf("%s %s", c.Request.Method, c.Request.URL.Path)
 }
 
-// jsonLogMiddleware is a Gin middleware that logs HTTP requests in JSON format.
-// It captures details such as client IP, request duration, method, path, and status code.
-// Responses with status codes 500 and above are logged as errors, all others as info.
-func (s *Server) jsonLogMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		start := time.Now()
-
-		// Process the request
-		c.Next()
-
-		duration := time.Since(start)
-
-		path := c.Request.URL.Path
-		raw := c.Request.URL.RawQuery
-
-		if raw != "" {
-			path = path + "?" + raw
-		}
-
-		errors := c.Errors.String()
-
-		status := c.Writer.Status()
-
-		logger := s.logger.
-			WithField("client_ip", c.ClientIP()).
-			WithField("duration", duration).
-			WithField("method", c.Request.Method).
-			WithField("path", path).
-			WithField("status", status)
-
-		if errors != "" {
-			logger = logger.WithField("errors", errors)
-		}
-
-		if principal := principalFromContext(c); principal != nil {
-			logger = logger.WithField("principal", principal.ID)
-		}
-
-		if status >= 500 {
-			logger.Error("Request")
-		} else {
-			logger.Info("Request")
-		}
-	}
-}
-
 // metricsMiddleware is a Gin middleware that records HTTP request durations, status
 // codes, and the number of in-flight requests.
 func (s *Server) metricsMiddleware() gin.HandlerFunc {
@@ -977,21 +939,18 @@ func (s *Server) recoveryMiddleware() gin.HandlerFunc {
 
 				const stackSkip = 3
 
-				if brokenPipe {
-					s.logger.WithField("error", rec).Error("Connection error")
-				} else {
-					if s.cfg.LogJSON {
-						s.logger.WithField("error", rec).WithField("stack", stack(stackSkip)).Error("Panic recovered")
-					} else {
-						s.logger.Errorf("Panic recovered:\n%s\n%s", rec, stack(stackSkip))
-					}
-				}
+				// Logged with the request, by the request log middleware.
+				_ = c.Error(fmt.Errorf("%v", rec))
+				rl := requestLogOf(c)
 
 				if brokenPipe {
-					// If the connection is dead, we can't write a status to it.
+					// The client closed the connection, so we can't write a status to it.
+					rl.clientClosed = true
 					c.Abort()
 				} else {
 					// If panic occurred but connection is still alive, return HTTP 500
+					rl.message = requestLogPanic
+					rl.stack = stack(stackSkip)
 					c.AbortWithStatusJSON(http.StatusInternalServerError, errorResponse{Error: "Internal server error"})
 				}
 			}

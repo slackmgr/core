@@ -267,11 +267,13 @@ func (s *Server) authMiddleware(scope string, authenticator types.Authenticator,
 	}
 }
 
-// abortAuth logs a failed authentication or authorization, counts it, and aborts the request with an error
-// response. The principal is optional (only known for authorization failures).
+// abortAuth counts a failed authentication or authorization, and aborts the request with an error response. The
+// principal is optional (only known for authorization failures). The failure is logged once with the request, by
+// [Server.requestLogMiddleware]: server errors as "Authentication failed" or "Authorization failed" (by whether
+// the principal is known) at error level, other failures as a rejected request, both with the auth result.
 //
 // If the authenticator or authorizer failed because the client closed the connection (see [clientClosedRequest]),
-// the request gets the status 499 and the result authResultClientClosed, and is logged at debug level.
+// the request gets the status 499 and the result authResultClientClosed.
 func (s *Server) abortAuth(c *gin.Context, status int, result, message string, err error, principal ...*types.Principal) {
 	if status >= http.StatusInternalServerError && clientClosedRequest(c, err) {
 		status, result, message = statusClientClosedRequest, authResultClientClosed, "Client closed request"
@@ -279,27 +281,17 @@ func (s *Server) abortAuth(c *gin.Context, status int, result, message string, e
 
 	s.metrics.CounterInc(httpAuthRequestsMetric, result)
 
-	logger := s.logger.
-		WithField("client_ip", c.ClientIP()).
-		WithField("method", c.Request.Method).
-		WithField("path", c.Request.URL.Path).
-		WithField("auth_result", result)
+	rl := requestLogOf(c)
+	rl.authResult = result
+	rl.message = requestLogAuthnFailed
 
 	if len(principal) > 0 && principal[0] != nil {
-		logger = logger.WithField("principal", principal[0].ID)
+		rl.principal = principal[0].ID
+		rl.message = requestLogAuthzFailed
 	}
 
 	if err != nil {
-		logger = logger.WithField("error", err.Error())
-	}
-
-	switch {
-	case status == statusClientClosedRequest:
-		logger.Debug("Request authentication failed, the client closed the connection")
-	case status >= http.StatusInternalServerError:
-		logger.Error("Request authentication failed")
-	default:
-		logger.Info("Request authentication failed")
+		_ = c.Error(err)
 	}
 
 	if status == http.StatusUnauthorized {

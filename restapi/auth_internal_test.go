@@ -70,6 +70,22 @@ func (l *capturingLogger) log(level, msg string) {
 	*l.entries = append(*l.entries, logEntry{level: level, msg: msg, fields: maps.Clone(l.fields)})
 }
 
+// all returns all entries, excluding debug entries.
+func (l *capturingLogger) all() []logEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	var entries []logEntry
+
+	for _, e := range *l.entries {
+		if e.level != "debug" {
+			entries = append(entries, e)
+		}
+	}
+
+	return entries
+}
+
 // find returns the first entry with the given message, or nil.
 func (l *capturingLogger) find(msg string) *logEntry {
 	l.mu.Lock()
@@ -522,7 +538,7 @@ func TestServer_AuthMiddleware_Logging(t *testing.T) {
 		server.logger = logger
 
 		engine := gin.New()
-		engine.Use(server.jsonLogMiddleware())
+		engine.Use(server.requestLogMiddleware(true))
 		server.registerRoutes(engine)
 
 		return server, logger, engine
@@ -536,7 +552,7 @@ func TestServer_AuthMiddleware_Logging(t *testing.T) {
 		w := serveEngine(t, engine, http.MethodGet, "/mappings", bearer(testKeyReader))
 		require.Equal(t, http.StatusOK, w.Code)
 
-		entry := logger.find("Request")
+		entry := logger.find("Request completed")
 		require.NotNil(t, entry)
 		assert.Equal(t, "reader", entry.fields["principal"])
 		assert.Equal(t, http.StatusOK, entry.fields["status"])
@@ -550,7 +566,7 @@ func TestServer_AuthMiddleware_Logging(t *testing.T) {
 		w := serveEngine(t, engine, http.MethodGet, "/ping", bearer(testKeyReader))
 		require.Equal(t, http.StatusOK, w.Code)
 
-		entry := logger.find("Request")
+		entry := logger.find("Request completed")
 		require.NotNil(t, entry)
 		assert.NotContains(t, entry.fields, "principal")
 	})
@@ -563,9 +579,11 @@ func TestServer_AuthMiddleware_Logging(t *testing.T) {
 		w := serveEngine(t, engine, http.MethodGet, "/mappings", bearer("secret-unknown-key"))
 		require.Equal(t, http.StatusUnauthorized, w.Code)
 
-		entry := logger.find("Request authentication failed")
+		require.Len(t, logger.all(), 1, "the request is logged once")
+		entry := logger.find("Request rejected")
 		require.NotNil(t, entry)
 		assert.Equal(t, "info", entry.level)
+		assert.Equal(t, http.StatusUnauthorized, entry.fields["status"])
 		assert.Equal(t, authResultInvalidCredentials, entry.fields["auth_result"])
 		assert.Equal(t, "/mappings", entry.fields["path"])
 		assert.Equal(t, http.MethodGet, entry.fields["method"])
@@ -584,7 +602,7 @@ func TestServer_AuthMiddleware_Logging(t *testing.T) {
 		w := serveEngine(t, engine, http.MethodPost, "/alerts", bearer(testKeyReader))
 		require.Equal(t, http.StatusForbidden, w.Code)
 
-		entry := logger.find("Request authentication failed")
+		entry := logger.find("Request rejected")
 		require.NotNil(t, entry)
 		assert.Equal(t, "reader", entry.fields["principal"])
 		assert.Equal(t, authResultForbidden, entry.fields["auth_result"])
@@ -600,15 +618,42 @@ func TestServer_AuthMiddleware_Logging(t *testing.T) {
 		}))
 
 		engine := gin.New()
+		engine.Use(server.requestLogMiddleware(true))
 		server.registerRoutes(engine)
 
 		w := serveEngine(t, engine, http.MethodGet, "/mappings", bearer("x"))
 		require.Equal(t, http.StatusInternalServerError, w.Code)
 
-		entry := logger.find("Request authentication failed")
+		require.Len(t, logger.all(), 1, "the request is logged once")
+		entry := logger.find("Authentication failed")
 		require.NotNil(t, entry)
 		assert.Equal(t, "error", entry.level)
 		assert.Equal(t, "authentication failed: identity provider unavailable", entry.fields["error"])
+		assert.Equal(t, authResultError, entry.fields["auth_result"])
+		assert.Equal(t, http.StatusInternalServerError, entry.fields["status"])
+	})
+
+	t.Run("logs authorizer errors at error level with the principal", func(t *testing.T) {
+		t.Parallel()
+
+		server, logger, _ := newServer(t)
+		server.WithAuthorizer(types.AuthorizerFunc(func(context.Context, *types.Principal, string) error {
+			return errors.New("policy service unavailable")
+		}))
+
+		engine := gin.New()
+		engine.Use(server.requestLogMiddleware(true))
+		server.registerRoutes(engine)
+
+		w := serveEngine(t, engine, http.MethodGet, "/mappings", bearer(testKeyReader))
+		require.Equal(t, http.StatusInternalServerError, w.Code)
+
+		require.Len(t, logger.all(), 1, "the request is logged once")
+		entry := logger.find("Authorization failed")
+		require.NotNil(t, entry)
+		assert.Equal(t, "error", entry.level)
+		assert.Equal(t, "reader", entry.fields["principal"])
+		assert.Equal(t, "authorization failed: policy service unavailable", entry.fields["error"])
 	})
 }
 

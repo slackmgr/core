@@ -286,7 +286,30 @@ Slack Events ──────────────────────�
 - Optional authentication and authorization with API keys or a custom authenticator (see [Authentication](#authentication))
 - Optional routing of alerts to single users, as direct messages, with a pluggable recipient resolver (see [Alert Routing to Single Users](#alert-routing-to-single-users))
 - Validates and enqueues alerts for the manager to process
+- Logs each request once (see [Request Log](#request-log))
 - A request whose client closes the connection before the response is aborted: alerts not queued yet are not queued, and are counted as `alerts_rejected_total{reason="client_closed_request"}`. Such requests are logged at debug level with status 499 (client closed request), not as server errors, and are not reported to `ErrorReportChannelID`. A cancellation while the client is still connected stays a server error (HTTP 500)
+
+#### Request Log
+
+Each request is logged once, when it is done, with a constant message that says what happened, and the details as fields: `client_ip`, `duration`, `method`, `path`, `status`, and when known `principal`, `error`, `reason` (the rejection reason, as in `alerts_rejected_total`), `auth_result`, `stack` (panics) and `error_report_error` (a client error report that could not be queued). A failed request is never logged a second time where the error occurred.
+
+| Message | Level | When |
+|---|---|---|
+| `Request completed` | info | Status below 400 |
+| `Request rejected` | info | Status 400–499, e.g. invalid input, no route, rate limited, missing credentials |
+| `Client closed request` | debug | The client closed the connection before the response (status 499) |
+| `Failed to queue alert` | error | Sending an alert to the alert queue failed |
+| `Slack channel lookup failed` | error | Looking up the channel, or the recipient of a direct message, in Slack failed |
+| `Recipient resolver failed` | error | The recipient resolver failed or timed out |
+| `Channel authorization failed` | error | The channel authorizer failed |
+| `Alert encryption failed` | error | Encrypting a webhook payload failed |
+| `Failed to read request body` | error | Reading the request body failed |
+| `Authentication failed` / `Authorization failed` | error | The authenticator or authorizer failed |
+| `Panic recovered` | error | A handler panicked |
+| `Request timed out` | error | The handler did not finish within 30 seconds (HTTP 503) |
+| `Request failed` | error | Any other server error |
+
+With `LogJSON`, all requests are logged with the injected logger. Without it, gin's text logger writes every request to stdout, and the injected logger only logs the requests that did not complete.
 
 #### API specification
 
@@ -317,7 +340,7 @@ When enabled, all endpoints except `GET /ping`, `GET /openapi.yaml` and `GET /` 
 | `config:read` | `GET /mappings`, `GET /channels` |
 | `*` | All of the above |
 
-Requests without valid credentials get HTTP 401 (with `WWW-Authenticate: Bearer realm="slackmgr"`), requests whose credentials lack the scope get HTTP 403, and a failing custom authenticator or authorizer gets HTTP 500 (fail closed), or status 499 at debug level (`result="client_closed_request"`) if it failed because the client closed the connection. Authentication failures are logged (never with the credentials) and counted in `http_auth_requests_total{result}`, but not reported to `ErrorReportChannelID`. The principal ID of authenticated requests is added to the request log as `principal`. Authentication is decided at startup: it cannot be disabled by a settings update.
+Requests without valid credentials get HTTP 401 (with `WWW-Authenticate: Bearer realm="slackmgr"`), requests whose credentials lack the scope get HTTP 403, and a failing custom authenticator or authorizer gets HTTP 500 (fail closed), or status 499 at debug level (`result="client_closed_request"`) if it failed because the client closed the connection. Authentication failures are logged with the request (see [Request Log](#request-log)), with the field `auth_result` and never with the credentials, and counted in `http_auth_requests_total{result}`, but not reported to `ErrorReportChannelID`. The principal ID of authenticated requests is added to the request log as `principal`. Authentication is decided at startup: it cannot be disabled by a settings update.
 
 **API keys** are configured in the API settings (`apiKeys`), and can be added, rotated and revoked at runtime with `Server.UpdateSettings` (the server keeps a validated copy of the settings, so pass them again after any change). Only the SHA-256 hash of each key is stored:
 
