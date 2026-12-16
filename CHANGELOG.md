@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-16
+
 ### Added
 - Handoff of issues in direct messages: an alert routed to a recipient (`recipientKey`) that also has a `routeKey` gets a button that lets the recipient hand the issue off to the channel that the route key and alert type map to. The issue is moved to that channel for good: it cannot be moved back, or on to another channel. See the README, "Handing off direct message issues"
   - API: the channel is looked up with the routing rules (match-all rules skipped) and queued with the alert (new `handoffChannelId` field in the alert queue body, set only by the API). If channel authorization is enabled and the caller may not send alerts to the channel, the alert is accepted without the button
@@ -869,7 +871,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.41.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/slackmgr/core/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/slackmgr/core/compare/v0.40.1...v0.41.0
 [0.40.1]: https://github.com/slackmgr/core/compare/v0.40.0...v0.40.1
 [0.40.0]: https://github.com/slackmgr/core/compare/v0.39.1...v0.40.0
