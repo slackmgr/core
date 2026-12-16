@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- REST API: a request whose client closed the connection before the response was logged as a server error, twice ("Request failed" and the request log, both with status 500), and reported to the error report channel (`ErrorReportChannelID`), whose send also failed. Whichever step was running failed with `context canceled`: queuing the alerts, the channel lookup, the recipient resolver, the channel authorizer or the authenticator. Such requests now get status 499 (client closed request), which the client never receives, are logged at debug level, and are not reported. A `context.Canceled` error while the request context is still live stays a server error
+  - The rejected alerts are counted as `alerts_rejected_total{reason="client_closed_request"}`, and authentication failures as `http_auth_requests_total{result="client_closed_request"}`
+  - A rate limit check cancelled by the client is logged at debug level, and no longer counted in `http_alert_rate_limiter_errors_total`
+
+### Changed
+- Grafana dashboard: `client_closed_request` in the descriptions of "Rejected Alerts by Reason" and "Authentication Results" (with a color), and status 499 in the description of "HTTP Error Rate"
+
 ## [0.40.1] - 2026-12-15
 
 ### Fixed

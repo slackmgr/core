@@ -73,6 +73,11 @@ info:
     seconds are aborted with HTTP 503. Requests for a path that is not in this document get HTTP 404, and
     requests with a method that the path does not support get HTTP 405, with an `Allow` header.
 
+    If the client closes the connection before the response, the request is aborted, and alerts that were
+    not queued yet are not queued. The server records such requests with status 499 (client closed request)
+    in its logs and metrics, but the client never receives it, so no operation lists it as a response.
+    Close the connection only after the response, or send the request again.
+
     This document is the source of truth for the API contract. It is served by the API itself at
     `GET /openapi.yaml`.
   license:

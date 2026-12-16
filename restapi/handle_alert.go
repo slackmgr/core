@@ -77,8 +77,13 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 	// done holds the alerts in the request that have been filtered or queued.
 	done := make(map[*types.Alert]struct{}, len(alerts))
 
-	// reject rejects all alerts in the request that are not done yet, and writes the error response.
+	// reject rejects all alerts in the request that are not done yet, and writes the error response. If the client
+	// closed the connection, the alerts are rejected with the reason rejectReasonClientClosedRequest instead.
 	reject := func(reason string, err error, statusCode int, alert *types.Alert) {
+		if clientClosedRequest(c, err) {
+			reason = rejectReasonClientClosedRequest
+		}
+
 		pending := make([]*types.Alert, 0, len(alerts)-len(done))
 
 		for _, a := range alerts {

@@ -674,7 +674,19 @@ func (s *Server) runRawAlertConsumer(ctx context.Context, consumer FifoQueueCons
 	return errg.Wait()
 }
 
+// writeErrorResponse logs a failed request and writes the error response. Server errors (5xx) are logged at error
+// level, and all errors except rate limiting (429) are reported to the error report channel, if one is configured.
+//
+// A request that failed because the client closed the connection (see [clientClosedRequest]) is not a server error:
+// it gets the status 499, is logged at debug level, and is not reported, whatever statusCode is.
 func (s *Server) writeErrorResponse(c *gin.Context, err error, statusCode int, alert *types.Alert) {
+	if clientClosedRequest(c, err) {
+		s.logger.WithField("error", err.Error()).Debug("Request failed, the client closed the connection")
+		c.JSON(statusClientClosedRequest, errorResponse{Error: "Client closed request"})
+
+		return
+	}
+
 	errorMsg := err.Error()
 
 	if statusCode < 500 {
@@ -821,6 +833,12 @@ func (s *Server) queueAlert(ctx context.Context, alert *types.Alert) error {
 func (s *Server) checkRateLimit(ctx context.Context, counts map[string]int) (map[string]RateLimitResult, bool) {
 	results, err := s.alertRateLimiter.TakeAll(ctx, counts, *s.cfg.RateLimitPerAlertChannel)
 	if err != nil {
+		// The client closed the connection: not a rate limiter failure. Queuing the alerts fails next.
+		if errors.Is(err, context.Canceled) && requestCancelled(ctx) {
+			s.logger.WithField("error", err.Error()).Debug("Alert rate limit check cancelled, the client closed the connection")
+			return nil, false
+		}
+
 		s.metrics.CounterInc(alertRateLimiterErrorsMetric)
 		s.logger.WithField("channel_ids", strings.Join(slices.Sorted(maps.Keys(counts)), ",")).WithField("error", err.Error()).Errorf("Alert rate limit check failed, allowing the alerts of %d channel(s)", len(counts))
 

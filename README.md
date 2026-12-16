@@ -286,6 +286,7 @@ Slack Events ──────────────────────�
 - Optional authentication and authorization with API keys or a custom authenticator (see [Authentication](#authentication))
 - Optional routing of alerts to single users, as direct messages, with a pluggable recipient resolver (see [Alert Routing to Single Users](#alert-routing-to-single-users))
 - Validates and enqueues alerts for the manager to process
+- A request whose client closes the connection before the response is aborted: alerts not queued yet are not queued, and are counted as `alerts_rejected_total{reason="client_closed_request"}`. Such requests are logged at debug level with status 499 (client closed request), not as server errors, and are not reported to `ErrorReportChannelID`. A cancellation while the client is still connected stays a server error (HTTP 500)
 
 #### API specification
 
@@ -316,7 +317,7 @@ When enabled, all endpoints except `GET /ping`, `GET /openapi.yaml` and `GET /` 
 | `config:read` | `GET /mappings`, `GET /channels` |
 | `*` | All of the above |
 
-Requests without valid credentials get HTTP 401 (with `WWW-Authenticate: Bearer realm="slackmgr"`), requests whose credentials lack the scope get HTTP 403, and a failing custom authenticator or authorizer gets HTTP 500 (fail closed). Authentication failures are logged (never with the credentials) and counted in `http_auth_requests_total{result}`, but not reported to `ErrorReportChannelID`. The principal ID of authenticated requests is added to the request log as `principal`. Authentication is decided at startup: it cannot be disabled by a settings update.
+Requests without valid credentials get HTTP 401 (with `WWW-Authenticate: Bearer realm="slackmgr"`), requests whose credentials lack the scope get HTTP 403, and a failing custom authenticator or authorizer gets HTTP 500 (fail closed), or status 499 at debug level (`result="client_closed_request"`) if it failed because the client closed the connection. Authentication failures are logged (never with the credentials) and counted in `http_auth_requests_total{result}`, but not reported to `ErrorReportChannelID`. The principal ID of authenticated requests is added to the request log as `principal`. Authentication is decided at startup: it cannot be disabled by a settings update.
 
 **API keys** are configured in the API settings (`apiKeys`), and can be added, rotated and revoked at runtime with `Server.UpdateSettings` (the server keeps a validated copy of the settings, so pass them again after any change). Only the SHA-256 hash of each key is stored:
 
@@ -365,7 +366,7 @@ server := restapi.New(alertQueue, logger, apiCfg).
 
 `RedisAlertRateLimiter` stores the bucket of each channel under `<keyPrefix>{alert-rate-limit}:<channel>`, and checks and takes the tokens of all channels of a request with a single atomic Lua script call (one round trip per request). The keys share the hash tag `{alert-rate-limit}`, so that the script works on Redis Cluster; all buckets are therefore stored on the same cluster node. It uses the Redis server time, so clock skew between instances does not matter. A key expires when its bucket is full again. All instances must use the same Redis and key prefix. Requires Redis 5 or later (or a compatible server, such as Valkey).
 
-If the rate limit check fails (e.g. Redis is unavailable), the alerts are accepted (fail open), the error is logged, and `http_alert_rate_limiter_errors_total` is incremented. The `RateLimit-*` headers are omitted for such channels.
+If the rate limit check fails (e.g. Redis is unavailable), the alerts are accepted (fail open), the error is logged, and `http_alert_rate_limiter_errors_total` is incremented. A check cancelled because the client closed the connection is not counted as a failure. The `RateLimit-*` headers are omitted for such channels.
 
 The local rate limiter removes the buckets of channels that have been idle long enough for their bucket to be full again, so its memory use is bounded by the number of recently active channels.
 

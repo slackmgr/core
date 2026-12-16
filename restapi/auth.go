@@ -25,6 +25,7 @@ const (
 	authResultInvalidCredentials = "invalid_credentials" // #nosec G101 -- metric label value, not a credential
 	authResultForbidden          = "forbidden"
 	authResultError              = "error"
+	authResultClientClosed       = "client_closed_request"
 )
 
 // allAuthResults lists every auth result, used to pre-warm metric label combinations.
@@ -35,6 +36,7 @@ var allAuthResults = []string{ //nolint:gochecknoglobals // Constant list
 	authResultInvalidCredentials,
 	authResultForbidden,
 	authResultError,
+	authResultClientClosed,
 }
 
 // principalContextKey is the gin context key of the authenticated *types.Principal of a request.
@@ -267,7 +269,14 @@ func (s *Server) authMiddleware(scope string, authenticator types.Authenticator,
 
 // abortAuth logs a failed authentication or authorization, counts it, and aborts the request with an error
 // response. The principal is optional (only known for authorization failures).
+//
+// If the authenticator or authorizer failed because the client closed the connection (see [clientClosedRequest]),
+// the request gets the status 499 and the result authResultClientClosed, and is logged at debug level.
 func (s *Server) abortAuth(c *gin.Context, status int, result, message string, err error, principal ...*types.Principal) {
+	if status >= http.StatusInternalServerError && clientClosedRequest(c, err) {
+		status, result, message = statusClientClosedRequest, authResultClientClosed, "Client closed request"
+	}
+
 	s.metrics.CounterInc(httpAuthRequestsMetric, result)
 
 	logger := s.logger.
@@ -284,9 +293,12 @@ func (s *Server) abortAuth(c *gin.Context, status int, result, message string, e
 		logger = logger.WithField("error", err.Error())
 	}
 
-	if status >= http.StatusInternalServerError {
+	switch {
+	case status == statusClientClosedRequest:
+		logger.Debug("Request authentication failed, the client closed the connection")
+	case status >= http.StatusInternalServerError:
 		logger.Error("Request authentication failed")
-	} else {
+	default:
 		logger.Info("Request authentication failed")
 	}
 

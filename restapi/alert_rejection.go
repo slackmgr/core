@@ -30,6 +30,7 @@ const (
 	rejectReasonMissingEncryptionKey = "missing_encryption_key"
 	rejectReasonEncryptionFailed     = "encryption_failed"
 	rejectReasonQueueError           = "queue_error"
+	rejectReasonClientClosedRequest  = "client_closed_request"
 
 	filterReasonIgnoreTerm = "ignore_term"
 )
@@ -39,7 +40,7 @@ var allRejectReasons = []string{ //nolint:gochecknoglobals // Constant list
 	rejectReasonInvalidBody, rejectReasonEmptyRequest, rejectReasonValidation, rejectReasonNoRoute,
 	rejectReasonTooManyInRequest, rejectReasonChannelLookupFailed, rejectReasonChannelNotFound,
 	rejectReasonChannelArchived, rejectReasonChannelReadOnly, rejectReasonNotInChannel, rejectReasonTooManyUsers, rejectReasonRateLimited,
-	rejectReasonMissingEncryptionKey, rejectReasonEncryptionFailed, rejectReasonQueueError,
+	rejectReasonMissingEncryptionKey, rejectReasonEncryptionFailed, rejectReasonQueueError, rejectReasonClientClosedRequest,
 	rejectReasonForbiddenChannel, rejectReasonAuthorizationFailed,
 	rejectReasonRecipientNotFound, rejectReasonRecipientUnavailable, rejectReasonRecipientResolverFailed, rejectReasonForbiddenRecipient,
 }
