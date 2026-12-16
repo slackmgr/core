@@ -920,6 +920,12 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 				continue
 			}
 
+			// Evaluated again every cycle, so logged at debug level. The issue stays (and is updated) in this channel.
+			if errors.Is(err, errMoveTargetHasOpenIssue) {
+				c.logger.WithFields(result.Issue.LogFields()).WithField("reason", err.Error()).Debug("Escalation move refused")
+				continue
+			}
+
 			c.logger.WithFields(result.Issue.LogFields()).Errorf("Failed to move issue on escalation: %s", err)
 			continue
 		}
@@ -1268,7 +1274,19 @@ func (c *channelManager) handleMoveIssueCmd(ctx context.Context, issue *models.I
 
 	// We return false, indicating that the issue does not need to be saved to the database.
 	// The moveIssue method will handle saving the issue to the database.
-	return false, c.moveIssue(ctx, issue, targetChannelStr, models.MoveIssueReasonUserCommand, cmd.UserRealName, logger)
+	return false, ignoreRefusedMove(c.moveIssue(ctx, issue, targetChannelStr, models.MoveIssueReasonUserCommand, cmd.UserRealName, logger), logger)
+}
+
+// ignoreRefusedMove returns nil, and logs the refusal, if err is errMoveTargetHasOpenIssue: the move was refused, and
+// nothing was changed. The user was told when the move was requested (the controllers check the same), so this only
+// happens if the issue in the target channel was created in the meantime. Other errors are returned as they are.
+func ignoreRefusedMove(err error, logger types.Logger) error {
+	if errors.Is(err, errMoveTargetHasOpenIssue) {
+		logger.WithField("reason", err.Error()).Info("Move refused")
+		return nil
+	}
+
+	return err
 }
 
 func (c *channelManager) showIssueOptionButtons(ctx context.Context, issue *models.Issue, _ *models.Command, logger types.Logger) (bool, error) {
@@ -1318,7 +1336,7 @@ func (c *channelManager) handoffIssue(ctx context.Context, issue *models.Issue, 
 		return fmt.Errorf("cannot hand off issue %s to channel %s: %s", issue.CorrelationID, targetChannel, reason)
 	}
 
-	if err := c.moveIssue(ctx, issue, targetChannel, models.MoveIssueReasonHandoff, cmd.UserRealName, logger); err != nil {
+	if err := ignoreRefusedMove(c.moveIssue(ctx, issue, targetChannel, models.MoveIssueReasonHandoff, cmd.UserRealName, logger), logger); err != nil {
 		return err
 	}
 
@@ -1332,6 +1350,11 @@ func (c *channelManager) handoffIssue(ctx context.Context, issue *models.Issue, 
 
 	return nil
 }
+
+// errMoveTargetHasOpenIssue is returned by moveIssue when the target channel already has an open issue with the same
+// correlation ID. The issue is not moved: two open issues with the same correlation ID in a channel would split its
+// alerts between them (or, with some databases, fail every lookup of the correlation ID).
+var errMoveTargetHasOpenIssue = errors.New("target channel already has an open issue with the same correlation ID")
 
 func (c *channelManager) moveIssue(ctx context.Context, issue *models.Issue, targetChannel string, reason models.MoveIssueReason, username string, logger types.Logger) error {
 	if issue.LastAlert.SlackChannelID == targetChannel {
@@ -1352,6 +1375,16 @@ func (c *channelManager) moveIssue(ctx context.Context, issue *models.Issue, tar
 	}
 
 	defer c.releaseLock(targetChannelLock)
+
+	// Issues in the target channel are created and moved under its lock, so the check holds until the move is done.
+	targetIssueID, _, err := c.db.FindOpenIssueByCorrelationID(ctx, targetChannel, issue.CorrelationID)
+	if err != nil {
+		return fmt.Errorf("failed to check for open issues with correlation ID %s in target channel %s: %w", issue.CorrelationID, targetChannel, err)
+	}
+
+	if targetIssueID != "" && targetIssueID != issue.UniqueID() {
+		return fmt.Errorf("cannot move issue %s to channel %s: %w", issue.CorrelationID, targetChannel, errMoveTargetHasOpenIssue)
+	}
 
 	// Remove the current Slack post (if any), before anything else is changed. If the issue has a pending post that
 	// is not resolved yet (slack.ErrPendingPostUnresolved), the move is postponed, and nothing has changed yet.

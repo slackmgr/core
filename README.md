@@ -92,6 +92,7 @@ The team that sends an alert to a person often wants to follow up. An alert rout
 - **Notice:** the Slack post is removed from the direct message, and a short notice tells who handed off the issue, and where to
 - **Admin rights:** in the channel, the channel's admin rules apply, so the recipient may no longer be an admin of the issue
 - **Target channel:** the API looks up the channel for each alert, with the routing rules (match-all rules are skipped, so no rule match means no button), and passes it to the manager with the alert. If channel authorization is enabled, and the caller may not send alerts to the channel, the alert is still accepted, but without the button. The manager checks when the button is clicked that the app is a member of the channel
+- **Open issue in the channel:** if the channel already has an open issue with the same correlation ID, the handoff is refused, since the channel would get two open issues for the same alert. The recipient can try again when that issue is resolved. The same applies to moves by Slack users and escalations (an escalation still applies its severity and mentions)
 - **Configuration:** the button text is set by `ManagerSettings.HandoffButtonText`, and per alert by `handoff.buttonText` (at most 25 characters). `handoff.disabled` turns the handoff off for the alert. The button is not shown once the issue is resolved or archived
 - **Follow-up required:** alerts without `issueFollowUpEnabled` are fire-and-forget: their issues are archived 30 seconds after the alert is received, so they get no button
 

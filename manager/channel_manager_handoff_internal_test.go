@@ -72,7 +72,7 @@ func TestChannelManager_Handoff(t *testing.T) {
 		assert.Equal(t, dmTestAlertsChan, issue.LastAlert.SlackChannelID)
 		assert.True(t, issue.IsHandedOff())
 		assert.Equal(t, "Recipient", issue.MovedByUser)
-		assert.Equal(t, []string{"slack.Delete", "db.SaveMoveMapping", "db.MoveIssue:pending=true", "slack.UpdateSingleIssue:" + dmTestAlertsChan + ":pending=false", "db.SaveIssue"}, calls)
+		assert.Equal(t, []string{"db.FindOpenIssueByCorrelationID:" + dmTestAlertsChan, "slack.Delete", "db.SaveMoveMapping", "db.MoveIssue:pending=true", "slack.UpdateSingleIssue:" + dmTestAlertsChan + ":pending=false", "db.SaveIssue"}, calls)
 		assert.Equal(t, []string{dmTestChannel + ":URECIPIENT:" + dmTestAlertsChan}, slackClient.handoffNotices)
 
 		flush(recorder)
@@ -376,4 +376,123 @@ func TestChannelManager_ProcessActiveIssues_HandedOffIssueEscalationIsNotMoved(t
 
 	assert.Len(t, sink.ofType(types.InsightsEventIssueEscalated), 1, "the escalation is recorded once")
 	assert.Empty(t, sink.ofType(types.InsightsEventIssueMoved))
+}
+
+func TestChannelManager_MoveIssue_TargetHasOpenIssue(t *testing.T) {
+	t.Parallel()
+
+	t.Run("move is refused before anything is changed", func(t *testing.T) {
+		t.Parallel()
+
+		for _, reason := range []models.MoveIssueReason{models.MoveIssueReasonUserCommand, models.MoveIssueReasonEscalation, models.MoveIssueReasonHandoff} {
+			var calls []string
+
+			db := &moveRecordingDB{calls: &calls, targetOpenIssueID: "other-issue"}
+			cm := newTestChannelManager(t, "C-SOURCE", db, &moveRecordingSlackClient{calls: &calls}, &NoopChannelLocker{})
+			issue := newMoveTestIssue(t)
+
+			err := cm.moveIssue(context.Background(), issue, "C-TARGET", reason, "user", &mockLogger{})
+
+			require.ErrorIs(t, err, errMoveTargetHasOpenIssue, reason)
+			assert.Equal(t, []string{"db.FindOpenIssueByCorrelationID:C-TARGET"}, calls, reason)
+			assert.Equal(t, "C-SOURCE", issue.LastAlert.SlackChannelID, reason)
+			assert.False(t, issue.IsMoved, reason)
+		}
+	})
+
+	t.Run("lookup error is returned", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		db := &moveRecordingDB{calls: &calls, findOpenErr: errors.New("multiple open issues found")}
+		cm := newTestChannelManager(t, "C-SOURCE", db, &moveRecordingSlackClient{calls: &calls}, &NoopChannelLocker{})
+
+		err := cm.moveIssue(context.Background(), newMoveTestIssue(t), "C-TARGET", models.MoveIssueReasonUserCommand, "user", &mockLogger{})
+
+		require.ErrorContains(t, err, "multiple open issues found")
+		require.NotErrorIs(t, err, errMoveTargetHasOpenIssue)
+		assert.Equal(t, []string{"db.FindOpenIssueByCorrelationID:C-TARGET"}, calls)
+	})
+
+	t.Run("refused user move command is not an error", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		db := &moveRecordingDB{calls: &calls, targetOpenIssueID: "other-issue"}
+		cm := newTestChannelManager(t, "C-SOURCE", db, &moveRecordingSlackClient{calls: &calls}, &NoopChannelLocker{})
+		issue := newMoveTestIssue(t)
+		cmd := models.NewCommand("C-SOURCE", "ts", "", "U1", "User", models.CommandActionMoveIssue, map[string]any{"targetChannelId": "C-TARGET"})
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), issue, cmd, &mockLogger{})
+
+		require.NoError(t, err)
+		assert.Equal(t, "C-SOURCE", issue.LastAlert.SlackChannelID)
+	})
+
+	t.Run("refused handoff is not an error, and posts no notice", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		slackClient := &moveRecordingSlackClient{calls: &calls}
+		slackClient.directMessages = map[string]bool{dmTestChannel: true}
+		db := &moveRecordingDB{calls: &calls, targetOpenIssueID: "other-issue"}
+		cm := newTestChannelManager(t, dmTestChannel, db, slackClient, &NoopChannelLocker{})
+		issue := newHandoffTestIssue(t)
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), issue, newHandoffCmd(), &mockLogger{})
+
+		require.NoError(t, err)
+		assert.False(t, issue.IsHandedOff())
+		assert.Equal(t, dmTestChannel, issue.LastAlert.SlackChannelID)
+		assert.Empty(t, slackClient.handoffNotices)
+		assert.True(t, issue.CanBeHandedOff(), "the button stays, so that the recipient can try again later")
+	})
+}
+
+// targetOpenIssueDB is an insights stub DB where the escalation target channel has an open issue with the same
+// correlation ID.
+type targetOpenIssueDB struct {
+	insightsStubDB
+}
+
+func (d *targetOpenIssueDB) FindOpenIssueByCorrelationID(_ context.Context, channelID, _ string) (string, json.RawMessage, error) {
+	if channelID == "C-TARGET" {
+		return "other-issue", json.RawMessage(`{}`), nil
+	}
+
+	return "", nil, nil
+}
+
+func TestChannelManager_ProcessActiveIssues_EscalationMoveRefused(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+
+	body := existingIssueJSON(t, types.AlertError, now, func(issue *models.Issue) {
+		issue.Created = now.Add(-time.Minute)
+		issue.LastAlert.Escalation = []*types.Escalation{{DelaySeconds: 0, Severity: types.AlertPanic, MoveToChannel: "C-TARGET"}}
+	})
+
+	slackClient := &updateRecordingSlackClient{}
+	metrics := newRecordingMetrics()
+	cm := newTestChannelManager(t, insightsTestChannel, &targetOpenIssueDB{insightsStubDB{openIssues: map[string]json.RawMessage{"i1": body}}}, slackClient, &NoopChannelLocker{})
+	cm.metrics = metrics
+
+	openIssues, err := cm.processActiveIssues(context.Background(), time.Second)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, openIssues, "the issue stays open in this channel")
+	require.Len(t, slackClient.updated, 1, "the issue is updated in this channel")
+	assert.Equal(t, insightsTestChannel, slackClient.updated[0].LastAlert.SlackChannelID)
+	assert.Equal(t, types.AlertPanic, slackClient.updated[0].LastAlert.Severity, "the escalation still applies its severity")
+
+	metrics.mu.Lock()
+	defer metrics.mu.Unlock()
+
+	for key := range metrics.counters {
+		assert.False(t, strings.HasPrefix(key, issuesEscalatedTotalMetric+"{"), "no escalation move is counted")
+	}
 }

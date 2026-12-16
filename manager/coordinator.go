@@ -80,6 +80,18 @@ func newCoordinator(db types.DB, alertQueue FifoQueue, slack SlackClient, cacheS
 	}
 }
 
+// HasOpenIssue reports whether the channel has an open issue with the given correlation ID. It satisfies the
+// IssueFinder interface, and is used to refuse moves that would give a channel two open issues with the same
+// correlation ID.
+func (c *coordinator) HasOpenIssue(ctx context.Context, channelID, correlationID string) (bool, error) {
+	issueID, _, err := c.db.FindOpenIssueByCorrelationID(ctx, channelID, correlationID)
+	if err != nil {
+		return false, fmt.Errorf("failed to find open issue by correlation ID: %w", err)
+	}
+
+	return issueID != "", nil
+}
+
 // FindIssueBySlackPost finds an issue by its Slack post ID in the specified channel.
 // It satisfies the IssueFinder interface.
 func (c *coordinator) FindIssueBySlackPost(ctx context.Context, channelID string, slackPostID string, includeArchived bool) *models.Issue {

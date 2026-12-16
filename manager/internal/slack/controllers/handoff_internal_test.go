@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/slack-go/slack"
+	"github.com/slack-go/slack/socketmode"
 	"github.com/slackmgr/core/internal/models"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
@@ -50,6 +51,7 @@ func TestInteractiveController_handleHandoffRequest(t *testing.T) {
 
 		issueFinder := &mockIssueFinder{}
 		issueFinder.On("FindIssueBySlackPost", mock.Anything, dmChannel, handoffTestPostTs, true).Return(newHandoffControllerTestIssue())
+		issueFinder.On("HasOpenIssue", mock.Anything, dmTeamChannel, "corr").Return(false, nil)
 
 		var body string
 
@@ -84,6 +86,8 @@ func TestInteractiveController_handleHandoffRequest(t *testing.T) {
 		alertChannel bool
 		dmErr        error
 		channelErr   error
+		hasOpenIssue bool
+		openErr      error
 		userErr      error
 		sendErr      error
 		wantResponse string
@@ -125,6 +129,8 @@ func TestInteractiveController_handleHandoffRequest(t *testing.T) {
 		},
 		{name: "channel check fails", userID: dmUser, channelErr: errors.New("slack down"), wantResponse: "Sorry, but something went wrong. Please try again.", wantErrorLog: true},
 		{name: "not an alert channel", userID: dmUser, wantResponse: "Sorry, but the issue cannot be handed off: <#" + dmTeamChannel + "> is not managed by TestApp.", wantInfoLog: true},
+		{name: "open issue check fails", userID: dmUser, alertChannel: true, openErr: errors.New("db down"), wantResponse: "Sorry, but something went wrong. Please try again.", wantErrorLog: true},
+		{name: "channel has an open issue with the same correlation ID", userID: dmUser, alertChannel: true, hasOpenIssue: true, wantResponse: "Sorry, but the issue cannot be handed off: <#" + dmTeamChannel + "> already has an open issue for the same alert (correlation ID)."},
 		{name: "user lookup fails", userID: dmUser, alertChannel: true, userErr: errors.New("slack down"), wantResponse: "Sorry, but something went wrong. Please try again.", wantErrorLog: true},
 		{name: "send fails", userID: dmUser, alertChannel: true, sendErr: errors.New("queue down"), wantResponse: "Sorry, but something went wrong. Please try again.", wantErrorLog: true},
 	}
@@ -154,6 +160,7 @@ func TestInteractiveController_handleHandoffRequest(t *testing.T) {
 
 			issueFinder := &mockIssueFinder{}
 			issueFinder.On("FindIssueBySlackPost", mock.Anything, dmChannel, handoffTestPostTs, true).Return(issue).Maybe()
+			issueFinder.On("HasOpenIssue", mock.Anything, dmTeamChannel, "corr").Return(tt.hasOpenIssue, tt.openErr).Maybe()
 
 			queue := &mockFifoQueueProducer{}
 			queue.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(tt.sendErr).Maybe()
@@ -196,4 +203,68 @@ func TestInteractiveController_handleMoveIssueRequest_HandedOff(t *testing.T) {
 	controller.handleMoveIssueRequest(context.Background(), interaction, &mockLogger{})
 
 	apiClient.AssertExpectations(t)
+}
+
+func TestInteractiveController_moveIssueViewSubmission_TargetHasOpenIssue(t *testing.T) {
+	t.Parallel()
+
+	newInteraction := func() slack.InteractionCallback {
+		return slack.InteractionCallback{
+			View: slack.View{
+				PrivateMetadata: `{"values":{"channelId":"` + dmChannel + `","messageTs":"` + handoffTestPostTs + `"}}`,
+				State: &slack.ViewState{Values: map[string]map[string]slack.BlockAction{
+					"select_channel": {"select_channel_input": {SelectedConversation: dmTeamChannel}},
+				}},
+			},
+		}
+	}
+
+	t.Run("refused with a field error", func(t *testing.T) {
+		t.Parallel()
+
+		req := &socketmode.Request{EnvelopeID: "env"}
+		evt := &socketmode.Event{Request: req}
+
+		client := newMockSocketModeClient()
+		client.On("AckWithFieldErrorMsg", evt, "select_channel", "The channel already has an open issue for the same alert (correlation ID)").Once()
+
+		apiClient := &mockSlackAPIClient{}
+		apiClient.On("IsAlertChannel", mock.Anything, dmTeamChannel).Return(true, "", nil).Once()
+
+		issueFinder := &mockIssueFinder{}
+		issueFinder.On("FindIssueBySlackPost", mock.Anything, dmChannel, handoffTestPostTs, false).Return(newHandoffControllerTestIssue()).Once()
+		issueFinder.On("HasOpenIssue", mock.Anything, dmTeamChannel, "corr").Return(true, nil).Once()
+
+		controller := newInteractiveController(client, apiClient, nil, issueFinder, &mockLogger{}, newDirectMessageTestSettings(t))
+		controller.moveIssueViewSubmission(context.Background(), evt, newInteraction(), &mockLogger{})
+
+		client.AssertExpectations(t)
+		issueFinder.AssertExpectations(t)
+	})
+
+	t.Run("check fails", func(t *testing.T) {
+		t.Parallel()
+
+		req := &socketmode.Request{EnvelopeID: "env"}
+		evt := &socketmode.Event{Request: req}
+
+		client := newMockSocketModeClient()
+		client.On("Ack", req).Once()
+
+		logger := &mockLogger{}
+		logger.On("Errorf", mock.Anything, mock.Anything).Once()
+
+		apiClient := &mockSlackAPIClient{}
+		apiClient.On("IsAlertChannel", mock.Anything, dmTeamChannel).Return(true, "", nil).Once()
+
+		issueFinder := &mockIssueFinder{}
+		issueFinder.On("FindIssueBySlackPost", mock.Anything, dmChannel, handoffTestPostTs, false).Return(newHandoffControllerTestIssue()).Once()
+		issueFinder.On("HasOpenIssue", mock.Anything, dmTeamChannel, "corr").Return(false, errors.New("db down")).Once()
+
+		controller := newInteractiveController(client, apiClient, nil, issueFinder, logger, newDirectMessageTestSettings(t))
+		controller.moveIssueViewSubmission(context.Background(), evt, newInteraction(), logger)
+
+		client.AssertExpectations(t)
+		logger.AssertExpectations(t)
+	})
 }

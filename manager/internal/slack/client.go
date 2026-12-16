@@ -50,6 +50,9 @@ const (
 
 type IssueFinder interface {
 	FindIssueBySlackPost(ctx context.Context, channelID string, slackPostID string, includeArchived bool) *models.Issue
+
+	// HasOpenIssue reports whether the channel has an open issue with the given correlation ID.
+	HasOpenIssue(ctx context.Context, channelID, correlationID string) (bool, error)
 }
 
 // errWriteAheadSave is wrapped in errors returned when saving an issue before its Slack post is created failed

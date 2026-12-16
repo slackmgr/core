@@ -481,3 +481,24 @@ type failingMoveMappingDB struct {
 func (d *failingMoveMappingDB) FindMoveMapping(_ context.Context, _, _ string) (json.RawMessage, error) {
 	return nil, errors.New("connection refused")
 }
+
+func TestCoordinator_HasOpenIssue(t *testing.T) {
+	t.Parallel()
+
+	db := types.NewInMemoryDB()
+	c := &coordinator{db: db, logger: &mockLogger{}}
+
+	alert := &models.Alert{Alert: types.Alert{SlackChannelID: "C1", CorrelationID: "corr", Header: "h", Severity: types.AlertError, Timestamp: time.Now(), IssueFollowUpEnabled: true, AutoResolveSeconds: 3600}}
+	require.NoError(t, db.SaveIssue(context.Background(), models.NewIssue(alert, &mockLogger{})))
+
+	has, err := c.HasOpenIssue(context.Background(), "C1", "corr")
+	require.NoError(t, err)
+	assert.True(t, has)
+
+	has, err = c.HasOpenIssue(context.Background(), "C2", "corr")
+	require.NoError(t, err)
+	assert.False(t, has)
+
+	_, err = c.HasOpenIssue(context.Background(), "", "corr")
+	require.Error(t, err)
+}

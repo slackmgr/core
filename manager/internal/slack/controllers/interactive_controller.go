@@ -42,6 +42,9 @@ const archivedIssueButtonResponse = "This issue has been archived, so its button
 
 type IssueFinder interface {
 	FindIssueBySlackPost(ctx context.Context, channelID string, slackPostID string, includeArchived bool) *models.Issue
+
+	// HasOpenIssue reports whether the channel has an open issue with the given correlation ID.
+	HasOpenIssue(ctx context.Context, channelID, correlationID string) (bool, error)
 }
 
 type privateModalMetadata struct {
@@ -330,6 +333,23 @@ func (c *interactiveController) moveIssueViewSubmission(ctx context.Context, evt
 		errMsg := "You cannot move an issue to the same channel"
 		c.clt.AckWithFieldErrorMsg(ctx, evt, "select_channel", errMsg)
 		return
+	}
+
+	// A channel cannot have two open issues with the same correlation ID. The channel manager refuses the move too,
+	// but the user is only told here. If the issue is not found, the move command is skipped anyway.
+	if issue := c.issueFinder.FindIssueBySlackPost(ctx, currentChannelID, metadata.Get("messageTs"), false); issue != nil {
+		hasOpenIssue, err := c.issueFinder.HasOpenIssue(ctx, targetChannelID, issue.CorrelationID)
+		if err != nil {
+			c.clt.Ack(ctx, evt.Request)
+			logger.Errorf("Failed to check for open issues in channel %s: %s", targetChannelID, err)
+
+			return
+		}
+
+		if hasOpenIssue {
+			c.clt.AckWithFieldErrorMsg(ctx, evt, "select_channel", "The channel already has an open issue for the same alert (correlation ID)")
+			return
+		}
 	}
 
 	// All is good - send normal ack and clear the modal view

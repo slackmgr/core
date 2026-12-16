@@ -139,6 +139,11 @@ type mockIssueFinder struct {
 	mock.Mock
 }
 
+func (m *mockIssueFinder) HasOpenIssue(ctx context.Context, channelID, correlationID string) (bool, error) {
+	args := m.Called(ctx, channelID, correlationID)
+	return args.Bool(0), args.Error(1)
+}
+
 func (m *mockIssueFinder) FindIssueBySlackPost(ctx context.Context, channelID string, slackPostID string, includeArchived bool) *models.Issue {
 	args := m.Called(ctx, channelID, slackPostID, includeArchived)
 	if args.Get(0) == nil {

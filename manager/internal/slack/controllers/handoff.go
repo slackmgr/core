@@ -67,6 +67,20 @@ func (c *interactiveController) handleHandoffRequest(ctx context.Context, intera
 		return
 	}
 
+	// The channel manager refuses the move too, but the user is only told here.
+	hasOpenIssue, err := c.issueFinder.HasOpenIssue(ctx, targetChannelID, issue.CorrelationID)
+	if err != nil {
+		logger.Errorf("Failed to check for open issues in channel %s: %s", targetChannelID, err)
+		respond("Sorry, but something went wrong. Please try again.")
+
+		return
+	}
+
+	if hasOpenIssue {
+		respond(fmt.Sprintf("Sorry, but the issue cannot be handed off: <#%s> already has an open issue for the same alert (correlation ID).", targetChannelID))
+		return
+	}
+
 	// Ignore accidental double clicks. Repeated commands would be skipped anyway, since the issue is moved.
 	if !c.isWebhookClickAllowed(interaction.Channel.ID, interaction.Message.Timestamp, handoffClickID) {
 		return

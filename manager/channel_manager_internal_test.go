@@ -577,6 +577,10 @@ type moveRecordingDB struct {
 	mappingErr error
 	saveErr    error
 
+	// targetOpenIssueID and findOpenErr are returned by FindOpenIssueByCorrelationID.
+	targetOpenIssueID string
+	findOpenErr       error
+
 	// movedPendingSince is the pending Slack post time of the issue passed to MoveIssue.
 	movedPendingSince time.Time
 }
@@ -591,6 +595,16 @@ func (m *moveRecordingDB) MoveIssue(_ context.Context, issue types.Issue, _, _ s
 	m.movedPendingSince = issueModel.SlackPostPendingSince
 
 	return m.moveErr
+}
+
+func (m *moveRecordingDB) FindOpenIssueByCorrelationID(_ context.Context, channelID, _ string) (string, json.RawMessage, error) {
+	*m.calls = append(*m.calls, "db.FindOpenIssueByCorrelationID:"+channelID)
+
+	if m.targetOpenIssueID == "" {
+		return "", nil, m.findOpenErr
+	}
+
+	return m.targetOpenIssueID, json.RawMessage(`{}`), m.findOpenErr
 }
 
 func (m *moveRecordingDB) SaveMoveMapping(_ context.Context, _ types.MoveMapping) error {
@@ -655,7 +669,7 @@ func TestChannelManager_MoveIssue_MovesInDatabaseBeforePosting(t *testing.T) {
 
 	// The issue is moved as pending, so that the target channel waits for the post rather than creating its own,
 	// but the pending state is cleared before the post is created here.
-	assert.Equal(t, []string{"slack.Delete", "db.SaveMoveMapping", "db.MoveIssue:pending=true", "slack.UpdateSingleIssue:C-TARGET:pending=false", "db.SaveIssue"}, calls)
+	assert.Equal(t, []string{"db.FindOpenIssueByCorrelationID:C-TARGET", "slack.Delete", "db.SaveMoveMapping", "db.MoveIssue:pending=true", "slack.UpdateSingleIssue:C-TARGET:pending=false", "db.SaveIssue"}, calls)
 }
 
 func TestChannelManager_MoveIssue_DatabaseErrorRestoresIssue(t *testing.T) {
@@ -682,7 +696,7 @@ func TestChannelManager_MoveIssue_DatabaseErrorRestoresIssue(t *testing.T) {
 	assert.Equal(t, "C-SOURCE", issue.LastAlert.SlackChannelID, "the issue stays in the source channel")
 	assert.False(t, issue.IsMoved)
 	assert.Empty(t, issue.MovedByUser)
-	assert.Equal(t, []string{"slack.Delete", "db.SaveMoveMapping", "db.MoveIssue:pending=true"}, calls)
+	assert.Equal(t, []string{"db.FindOpenIssueByCorrelationID:C-TARGET", "slack.Delete", "db.SaveMoveMapping", "db.MoveIssue:pending=true"}, calls)
 }
 
 // newMoveTestIssue returns an issue in channel C-SOURCE, which is also its original channel.
@@ -713,7 +727,7 @@ func TestChannelManager_MoveIssue_FinalSaveErrorStillMoved(t *testing.T) {
 
 	require.NoError(t, err, "the issue is already moved in the database, so the move has succeeded")
 	assert.Equal(t, "C-TARGET", issue.LastAlert.SlackChannelID)
-	assert.Equal(t, []string{"slack.Delete", "db.SaveMoveMapping", "db.MoveIssue:pending=true", "slack.UpdateSingleIssue:C-TARGET:pending=false", "db.SaveIssue"}, calls)
+	assert.Equal(t, []string{"db.FindOpenIssueByCorrelationID:C-TARGET", "slack.Delete", "db.SaveMoveMapping", "db.MoveIssue:pending=true", "slack.UpdateSingleIssue:C-TARGET:pending=false", "db.SaveIssue"}, calls)
 }
 
 func TestChannelManager_MoveIssue_MoveMappingErrors(t *testing.T) {
@@ -729,13 +743,13 @@ func TestChannelManager_MoveIssue_MoveMappingErrors(t *testing.T) {
 			name:          "save move mapping fails",
 			targetChannel: "C-TARGET",
 			originalSlack: "C-SOURCE",
-			expectedCalls: []string{"slack.Delete", "db.SaveMoveMapping"},
+			expectedCalls: []string{"db.FindOpenIssueByCorrelationID:C-TARGET", "slack.Delete", "db.SaveMoveMapping"},
 		},
 		{
 			name:          "delete move mapping fails when moving back to the original channel",
 			targetChannel: "C-ORIGINAL",
 			originalSlack: "C-ORIGINAL",
-			expectedCalls: []string{"slack.Delete", "db.DeleteMoveMapping"},
+			expectedCalls: []string{"db.FindOpenIssueByCorrelationID:C-ORIGINAL", "slack.Delete", "db.DeleteMoveMapping"},
 		},
 	}
 
@@ -779,7 +793,7 @@ func TestChannelManager_MoveIssue_PostponedForUnresolvedPendingPost(t *testing.T
 	err := cm.moveIssue(context.Background(), issue, "C-TARGET", models.MoveIssueReasonEscalation, "N/A", &mockLogger{})
 
 	require.ErrorIs(t, err, slack.ErrPendingPostUnresolved)
-	assert.Equal(t, []string{"slack.Delete"}, calls, "nothing is changed before the post is deleted, e.g. the move mapping")
+	assert.Equal(t, []string{"db.FindOpenIssueByCorrelationID:C-TARGET", "slack.Delete"}, calls, "nothing is changed before the post is deleted, e.g. the move mapping")
 	assert.Equal(t, "C-SOURCE", issue.LastAlert.SlackChannelID)
 }
 
