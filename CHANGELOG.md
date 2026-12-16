@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Manager: the handoff button was shown on direct message issues without `issueFollowUpEnabled`. Such issues are fire-and-forget, and archived 30 seconds after the alert is received, so a click after that only replied that the issue could no longer be handed off. The handoff now requires follow-up: the button, the click and the handoff command all check it
 - Manager: the handoff button stayed on the Slack post of an archived issue when the post had no webhook buttons, since only webhook buttons were checked when deciding whether to update the post. The post is now also updated when it may still show the handoff button. With follow-up required, the button is normally removed when the issue is resolved, so this mostly affects posts created by v0.42.0
+- Manager: an escalation with `moveToChannel` on a handed off issue (from an alert sent straight to its new channel) blocked the issue. Every processing cycle, the move was ignored, but the issue was treated as moved: it was never updated in Slack or saved, so the escalated severity and mentions and newer alert text were lost, and `issues_escalated_total` was incremented every cycle. Escalations of handed off issues now apply their severity and mentions, without the move
 
 ## [0.42.0] - 2026-12-16
 

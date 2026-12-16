@@ -729,8 +729,9 @@ func (issue *Issue) ApplyEscalationRules() *EscalationResult {
 	result.PrevSeverity = issue.LastAlert.Severity
 	issue.LastAlert.Severity = escalation.Severity
 
-	// Register the new channel to move the issue to, if applicable
-	if escalation.MoveToChannel != "" && escalation.MoveToChannel != issue.ChannelID() {
+	// Register the new channel to move the issue to, if applicable. Handed off issues stay in the channel they were
+	// handed off to, so the escalation applies its severity and mentions only.
+	if escalation.MoveToChannel != "" && escalation.MoveToChannel != issue.ChannelID() && !issue.IsHandedOff() {
 		result.MoveToChannel = escalation.MoveToChannel
 	}
 

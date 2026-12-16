@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -279,4 +282,98 @@ func TestChannelManager_RegisterIssueAsArchived_MoveMappings(t *testing.T) {
 			assert.Equal(t, tt.wantDeleted, db.deleted)
 		})
 	}
+}
+
+// escalationSavingDB stores saved issues back as open issues, so that later processing cycles load them, and
+// counts the saves.
+type escalationSavingDB struct {
+	insightsStubDB
+
+	mu    sync.Mutex
+	saves int
+}
+
+func (d *escalationSavingDB) LoadOpenIssuesInChannel(_ context.Context, _ string) (map[string]json.RawMessage, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return maps.Clone(d.openIssues), nil
+}
+
+func (d *escalationSavingDB) SaveIssues(_ context.Context, issues ...types.Issue) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	for _, issue := range issues {
+		body, err := json.Marshal(issue)
+		if err != nil {
+			return err
+		}
+
+		d.openIssues[issue.UniqueID()] = body
+		d.saves++
+	}
+
+	return nil
+}
+
+func TestChannelManager_ProcessActiveIssues_HandedOffIssueEscalationIsNotMoved(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+
+	// A handed off issue whose latest alert, sent straight to the channel, has an escalation with a move.
+	body := existingIssueJSON(t, types.AlertError, now, func(issue *models.Issue) {
+		issue.Created = now.Add(-time.Minute)
+		issue.LastAlert.OriginalSlackChannelID = dmTestChannel
+		issue.LastAlert.SlackChannelID = dmTestChannel
+		issue.RegisterMoveRequest(models.MoveIssueReasonHandoff, "Recipient", insightsTestChannel, insightsTestChannel)
+		issue.LastAlert.Escalation = []*types.Escalation{{DelaySeconds: 0, Severity: types.AlertPanic, MoveToChannel: "C-TARGET"}}
+	})
+
+	var issue models.Issue
+	require.NoError(t, json.Unmarshal(body, &issue))
+
+	db := &escalationSavingDB{insightsStubDB: insightsStubDB{openIssues: map[string]json.RawMessage{issue.UniqueID(): body}}}
+	slackClient := &updateRecordingSlackClient{}
+	metrics := newRecordingMetrics()
+	recorder, sink := newTestRecorder(t)
+
+	cm := newTestChannelManager(t, insightsTestChannel, db, slackClient, &NoopChannelLocker{})
+	cm.metrics = metrics
+	cm.insights = recorder
+
+	// Two processing cycles: the escalation is applied once, and the issue is never moved.
+	for range 2 {
+		openIssues, err := cm.processActiveIssues(context.Background(), time.Second)
+		require.NoError(t, err)
+		assert.Equal(t, 1, openIssues, "the issue stays open in this channel")
+	}
+
+	require.Len(t, slackClient.updated, 2, "the issue is updated in Slack every cycle")
+
+	for _, updated := range slackClient.updated {
+		assert.Equal(t, insightsTestChannel, updated.LastAlert.SlackChannelID)
+		assert.Equal(t, types.AlertPanic, updated.LastAlert.Severity, "the severity is escalated")
+		assert.True(t, updated.IsHandedOff())
+	}
+
+	assert.Equal(t, 2, db.saves, "the issue is saved every cycle")
+
+	escalatedMoves := 0.0
+
+	metrics.mu.Lock()
+	for key, value := range metrics.counters {
+		if strings.HasPrefix(key, issuesEscalatedTotalMetric+"{") {
+			escalatedMoves += value
+		}
+	}
+	metrics.mu.Unlock()
+
+	assert.Zero(t, escalatedMoves, "issues_escalated_total counts escalation moves, and the issue is not moved")
+
+	flush(recorder)
+
+	assert.Len(t, sink.ofType(types.InsightsEventIssueEscalated), 1, "the escalation is recorded once")
+	assert.Empty(t, sink.ofType(types.InsightsEventIssueMoved))
 }

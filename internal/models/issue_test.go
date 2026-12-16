@@ -1885,3 +1885,50 @@ func TestIssue_Handoff(t *testing.T) {
 		})
 	}
 }
+
+func TestIssue_ApplyEscalationRules_HandedOff(t *testing.T) {
+	t.Parallel()
+
+	newIssue := func() *Issue {
+		alert := &Alert{
+			Alert: types.Alert{
+				SlackChannelID: "D1", Header: "h", Text: "text", Severity: types.AlertError, CorrelationID: "corr",
+				Timestamp: time.Now(), IssueFollowUpEnabled: true, AutoResolveSeconds: 3600,
+				Escalation: []*types.Escalation{{DelaySeconds: 0, Severity: types.AlertPanic, SlackMentions: []string{"<!here>"}, MoveToChannel: "C-ESCALATION"}},
+			},
+			OriginalSlackChannelID: "D1",
+			OriginalText:           "text",
+			HandoffChannelID:       "C1",
+		}
+
+		return NewIssue(alert, &mockLogger{})
+	}
+
+	t.Run("handed off issue is escalated, but not moved", func(t *testing.T) {
+		t.Parallel()
+
+		issue := newIssue()
+		issue.RegisterMoveRequest(MoveIssueReasonHandoff, "user", "C1", "team")
+
+		result := issue.ApplyEscalationRules()
+
+		assert.True(t, result.Escalated)
+		assert.True(t, result.Changed)
+		assert.Empty(t, result.MoveToChannel)
+		assert.Equal(t, types.AlertPanic, issue.LastAlert.Severity)
+		assert.Contains(t, issue.LastAlert.Text, "*Att:* <!here>")
+		assert.True(t, issue.SlackPostNeedsUpdate)
+	})
+
+	t.Run("issue moved by a user is still moved", func(t *testing.T) {
+		t.Parallel()
+
+		issue := newIssue()
+		issue.RegisterMoveRequest(MoveIssueReasonUserCommand, "user", "C1", "team")
+
+		result := issue.ApplyEscalationRules()
+
+		assert.True(t, result.Escalated)
+		assert.Equal(t, "C-ESCALATION", result.MoveToChannel)
+	})
+}
