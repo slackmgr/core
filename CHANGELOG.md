@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Manager: the handoff button was shown on direct message issues without `issueFollowUpEnabled`. Such issues are fire-and-forget, and archived 30 seconds after the alert is received, so a click after that only replied that the issue could no longer be handed off. The handoff now requires follow-up: the button, the click and the handoff command all check it
+- Manager: the handoff button stayed on the Slack post of an archived issue when the post had no webhook buttons, since only webhook buttons were checked when deciding whether to update the post. The post is now also updated when it may still show the handoff button. With follow-up required, the button is normally removed when the issue is resolved, so this mostly affects posts created by v0.42.0
 
 ## [0.42.0] - 2026-12-16
 

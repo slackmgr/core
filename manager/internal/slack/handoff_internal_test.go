@@ -153,3 +153,32 @@ func TestGetIssueOptionButtons_HandedOff(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, controllers.ViewIssueAction, button.Value)
 }
+
+func TestClient_RemoveArchivedButtons_Handoff(t *testing.T) {
+	t.Parallel()
+
+	api := &fakeSlackAPI{}
+	c := newUpdateTestClient(t, api)
+
+	// A post rendered while the issue was active shows the handoff button, and no webhook buttons.
+	issue := newHandoffTestIssue()
+	issue.SlackPostLastAction = models.ActionAlert
+	issue.SlackAlertSentAtLeastOnce = true
+
+	active, err := json.Marshal(c.getMessageBlocks(issue, models.ActionAlert, postUpdateMethodUpdate))
+	require.NoError(t, err)
+	require.Contains(t, string(active), `"action_id":"issue_handoff"`)
+
+	issue.Archived = true
+	require.True(t, issue.HasArchivedWebhookButtons(), "the archived post must be re-rendered")
+
+	require.NoError(t, c.RemoveArchivedButtons(context.Background(), issue))
+	assert.Equal(t, []string{"ts-a"}, api.noWaitUpdates, "the post is updated")
+
+	// RemoveArchivedButtons renders the post with the last action (see getMessageOptionsBlocks). slack-go does not
+	// expose the blocks of the update, so the same rendering is checked here.
+	archived, err := json.Marshal(c.getMessageBlocks(issue, issue.SlackPostLastAction, postUpdateMethodUpdate))
+	require.NoError(t, err)
+	assert.NotContains(t, string(archived), `"action_id":"issue_handoff"`, "the re-rendered post has no handoff button")
+	assert.Contains(t, string(archived), "Header a", "the rest of the post is unchanged")
+}

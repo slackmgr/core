@@ -18,9 +18,9 @@ func (issue *Issue) IsWebhookVisible(hook *types.Webhook) bool {
 	return issue.isWebhookVisibleIfActive(hook)
 }
 
-// HasArchivedWebhookButtons returns true if the issue is archived, and its Slack post may still show webhook buttons,
-// which no longer work. The post was last rendered before the issue was archived, so the buttons are those that were
-// visible when the issue was still active.
+// HasArchivedWebhookButtons returns true if the issue is archived, and its Slack post may still show webhook buttons
+// or the handoff button (see [Issue.CanBeHandedOff]), which no longer work. The post was last rendered before the
+// issue was archived, so the buttons are those that were visible when the issue was still active.
 //
 // It returns false if the issue has no (known) Slack post, or if the post was terminated (deleted) by emoji.
 func (issue *Issue) HasArchivedWebhookButtons() bool {
@@ -28,7 +28,7 @@ func (issue *Issue) HasArchivedWebhookButtons() bool {
 		return false
 	}
 
-	return slices.ContainsFunc(issue.LastAlert.Webhooks, issue.isWebhookVisibleIfActive)
+	return issue.isHandoffVisibleIfActive() || slices.ContainsFunc(issue.LastAlert.Webhooks, issue.isWebhookVisibleIfActive)
 }
 
 // isWebhookVisibleIfActive returns true if the button of the given webhook is shown, ignoring whether the issue
@@ -49,4 +49,14 @@ func (issue *Issue) isWebhookVisibleIfActive(hook *types.Webhook) bool {
 	}
 
 	return !issue.IsWebhookHidden(hook.ID)
+}
+
+// isHandoffVisibleIfActive returns true if the handoff button is shown in the issue's Slack post, ignoring whether
+// the issue is archived: the last alert has a handoff channel (set by the API for alerts routed to a recipient),
+// the handoff is not disabled, the alert has follow-up enabled, and the issue has not been moved, and is not
+// resolved. Issues without follow-up are fire-and-forget, and archived shortly after the alert is received (see
+// fireAndForgetArchiveDelay), so they are never offered a handoff.
+func (issue *Issue) isHandoffVisibleIfActive() bool {
+	return issue.LastAlert.HandoffChannelID != "" && !issue.LastAlert.Handoff.IsDisabled() &&
+		issue.LastAlert.IssueFollowUpEnabled && !issue.IsMoved && !issue.IsResolved()
 }

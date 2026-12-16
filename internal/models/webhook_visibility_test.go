@@ -122,3 +122,48 @@ func webhookVisibilityIssue(hook *types.Webhook, resolved bool) *Issue {
 
 	return issue
 }
+
+func TestIssue_HasArchivedWebhookButtons_Handoff(t *testing.T) {
+	t.Parallel()
+
+	always := &types.Webhook{ID: "refresh", DisplayMode: types.WebhookDisplayModeAlways}
+	openOnly := &types.Webhook{ID: "restart"}
+
+	tests := []struct {
+		name     string
+		hook     *types.Webhook
+		resolved bool
+		mutate   func(issue *Issue)
+		want     bool
+	}{
+		{name: "handoff only", want: true},
+		{name: "handoff and webhook", hook: openOnly, want: true},
+		{name: "handoff and webhook on resolved issue", hook: always, resolved: true, want: true},
+		{name: "handoff only on resolved issue", resolved: true, want: false},
+		{name: "no handoff channel", mutate: func(i *Issue) { i.LastAlert.HandoffChannelID = "" }, want: false},
+		{name: "handed off", mutate: func(i *Issue) { i.RegisterMoveRequest(MoveIssueReasonHandoff, "user", "C99999", "team") }, want: false},
+		{name: "moved by user command", mutate: func(i *Issue) { i.RegisterMoveRequest(MoveIssueReasonUserCommand, "user", "C99999", "team") }, want: false},
+		{name: "disabled", mutate: func(i *Issue) { i.LastAlert.Handoff = &types.Handoff{Disabled: true} }, want: false},
+		{name: "follow-up disabled", mutate: func(i *Issue) { i.LastAlert.IssueFollowUpEnabled = false }, want: false},
+		{name: "terminated by emoji", mutate: func(i *Issue) { i.IsEmojiTerminated = true }, want: false},
+		{name: "not archived", mutate: func(i *Issue) { i.Archived = false }, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			issue := webhookVisibilityIssue(tt.hook, tt.resolved)
+			issue.LastAlert.OriginalSlackChannelID = issue.LastAlert.SlackChannelID
+			issue.LastAlert.HandoffChannelID = "C67890"
+			issue.Archived = true
+			issue.SlackPostID = "1700000000.000100"
+
+			if tt.mutate != nil {
+				tt.mutate(issue)
+			}
+
+			assert.Equal(t, tt.want, issue.HasArchivedWebhookButtons())
+		})
+	}
+}
