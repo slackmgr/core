@@ -1091,13 +1091,17 @@ components:
             to the API: the recipient resolver of the deployment decides which user it means. Ignored when
             `slackChannelId` (or the path parameter) is set. Takes precedence over `routeKey`, which is used
             only if the key resolves to no one. The resolver must resolve the same alert to the same user for
-            as long as its issue is open: an issue stays in the direct message it was created in.
+            as long as its issue is open: an issue stays in the direct message it was created in, unless the
+            recipient hands it off (see `handoff`).
         routeKey:
           type: string
           maxLength: 1000
           description: |
             The case-insensitive route key, matched against the routing rules. When `recipientKey` is also
-            set, it is used only if the recipient key resolves to no one.
+            set, it is used only if the recipient key resolves to no one. Otherwise, it selects the channel
+            that the recipient can hand the issue off to (see `handoff`).
+        handoff:
+          $ref: '#/components/schemas/Handoff'
         username:
           type: string
           description: The username to post as. Truncated at 100 characters.
@@ -1353,6 +1357,23 @@ components:
           minimum: 0
           maximum: 86400
           description: Seconds until the post-click state is reset if no new alert arrives. 0 means 300.
+
+    Handoff:
+      type: [object, 'null']
+      description: |
+        The handoff of the issue from a direct message. An alert routed to a user by `recipientKey`, that also
+        has a `routeKey`, gets a button that lets the recipient hand the issue off to the channel that the route
+        key and alert type map to (match-all rules excluded). The issue moves to that channel for good: it
+        cannot be moved back, or on to another channel. If the caller may not send alerts to that channel, the
+        alert is still accepted, without the button. Omit for the default button text.
+      properties:
+        buttonText:
+          type: string
+          maxLength: 25
+          description: The label of the button. If empty, the default of the deployment is used.
+        disabled:
+          type: boolean
+          description: If true, the issue gets no handoff button.
 
     PrometheusWebhook:
       type: object

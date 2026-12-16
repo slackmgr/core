@@ -283,6 +283,7 @@ func TestOpenAPISpec_AlertRequests(t *testing.T) {
 				a.Escalation = []*types.Escalation{{Severity: types.AlertPanic, DelaySeconds: 60, SlackMentions: []string{"<!here>"}, MoveToChannel: "C456"}}
 				a.IgnoreIfTextContains = []string{"noise"}
 				a.Metadata = map[string]any{"key": "value"}
+				a.Handoff = &types.Handoff{ButtonText: "Escalate to team", Disabled: false}
 				a.Webhooks = webhook(func(w *types.Webhook) {
 					w.ButtonStyle = types.WebhookButtonStyleDanger
 					w.AccessLevel = types.WebhookAccessLevelChannelMembers
@@ -534,6 +535,20 @@ func TestOpenAPISpec_AlertRequests(t *testing.T) {
 			}),
 			valid:      false,
 			serverOnly: true,
+		},
+		{
+			name: "handoff disabled",
+			body: clientAlert(func(a *types.Alert) {
+				a.Handoff = &types.Handoff{Disabled: true}
+			}),
+			valid: true,
+		},
+		{
+			name: "handoff button text too long",
+			body: clientAlert(func(a *types.Alert) {
+				a.Handoff = &types.Handoff{ButtonText: strings.Repeat("a", types.MaxHandoffButtonTextLength+1)}
+			}),
+			valid: false,
 		},
 		{
 			name: "webhook after click reset too high",
@@ -970,6 +985,7 @@ func TestOpenAPISpec_SchemaFields(t *testing.T) {
 		"WebhookCheckboxInput":  reflect.TypeFor[types.WebhookCheckboxInput](),
 		"WebhookCheckboxOption": reflect.TypeFor[types.WebhookCheckboxOption](),
 		"WebhookAfterClick":     reflect.TypeFor[types.WebhookAfterClick](),
+		"Handoff":               reflect.TypeFor[types.Handoff](),
 		"PrometheusWebhook":     reflect.TypeFor[PrometheusWebhook](),
 		"PrometheusAlert":       reflect.TypeFor[PrometheusAlert](),
 		"Mappings":              reflect.TypeFor[mappingsResponse](),

@@ -547,6 +547,20 @@ func (issue *Issue) RegisterMoveRequest(reason MoveIssueReason, user, newChannel
 	issue.SlackPostNeedsUpdate = true
 }
 
+// CanBeHandedOff returns true if the issue can be handed off from its direct message to the channel of its route key
+// (see [types.Handoff]): the last alert has a handoff channel (set by the API for alerts routed to a recipient),
+// the handoff is not disabled, and the issue has not been moved, and is neither resolved nor archived.
+func (issue *Issue) CanBeHandedOff() bool {
+	return issue.LastAlert.HandoffChannelID != "" && !issue.LastAlert.Handoff.IsDisabled() &&
+		!issue.IsMoved && !issue.Archived && !issue.IsResolved()
+}
+
+// IsHandedOff returns true if the issue was handed off from a direct message (see [types.Handoff]). Handed off
+// issues cannot be moved again.
+func (issue *Issue) IsHandedOff() bool {
+	return issue.IsMoved && issue.MoveReason == MoveIssueReasonHandoff
+}
+
 // IsReadyForArchiving returns true if the issue is ready to be archived
 func (issue *Issue) IsReadyForArchiving() bool {
 	// We can't archive an issue whose Slack post may exist but is not yet known, since the post would be left behind

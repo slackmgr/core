@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/slackmgr/core/config"
+	"github.com/slackmgr/core/internal/models"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -33,8 +34,9 @@ type channelAuthTestServer struct {
 
 	metrics *recordingMetrics
 
-	mu     sync.Mutex
-	queued []*types.Alert
+	mu       sync.Mutex
+	queued   []*types.Alert
+	handoffs []string // handoff channels of the queued alerts, by index
 }
 
 func newChannelAuthTestServer(t *testing.T, defaultAccess string) *channelAuthTestServer {
@@ -77,11 +79,12 @@ func newChannelAuthTestServer(t *testing.T, defaultAccess string) *channelAuthTe
 	}, nil)
 
 	queue.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-		var alert types.Alert
-		require.NoError(t, json.Unmarshal([]byte(args.String(3)), &alert))
+		var body models.AlertQueueBody
+		require.NoError(t, json.Unmarshal([]byte(args.String(3)), &body))
 
 		ts.mu.Lock()
-		ts.queued = append(ts.queued, &alert)
+		ts.queued = append(ts.queued, &body.Alert)
+		ts.handoffs = append(ts.handoffs, body.HandoffChannelID)
 		ts.mu.Unlock()
 	}).Return(nil)
 
@@ -112,6 +115,13 @@ func (ts *channelAuthTestServer) queuedAlerts() []*types.Alert {
 	defer ts.mu.Unlock()
 
 	return ts.queued
+}
+
+func (ts *channelAuthTestServer) queuedHandoffChannels() []string {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+
+	return ts.handoffs
 }
 
 func TestServer_ChannelAuthorization(t *testing.T) {

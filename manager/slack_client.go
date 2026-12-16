@@ -19,7 +19,7 @@ type SlackClient interface {
 	IsAlertChannel(ctx context.Context, channelID string) (bool, string, error)
 
 	// IsDirectMessage reports whether channelID is a direct message between the bot and a user, used for alerts
-	// routed to a single user. Issues in direct messages cannot be moved.
+	// routed to a single user. Issues in direct messages cannot be moved, except by a handoff (see [github.com/slackmgr/types.Handoff]).
 	IsDirectMessage(ctx context.Context, channelID string) (bool, error)
 
 	// Update rebuilds and posts the consolidated issue summary message for all open
@@ -42,6 +42,10 @@ type SlackClient interface {
 
 	// DeletePost deletes an arbitrary Slack message identified by channelID and timestamp.
 	DeletePost(ctx context.Context, channelID, ts string) error
+
+	// PostHandoffNotice posts a short message in the direct message that the issue was handed off from (see
+	// [github.com/slackmgr/types.Handoff]), telling that the user handed it off to the channel the issue is in now.
+	PostHandoffNotice(ctx context.Context, issue *models.Issue, directMessageChannelID, userID string) error
 
 	// NotifyWebhookOutcome informs the user who clicked a webhook button about the outcome, either by updating the
 	// confirmation modal or with an ephemeral message. Errors are logged, not returned.

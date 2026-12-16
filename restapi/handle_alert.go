@@ -259,7 +259,7 @@ func (s *Server) processAlerts(c *gin.Context, alerts []*types.Alert, started ti
 
 	for _, channelAlerts := range alertsByChannel {
 		for _, alert := range channelAlerts {
-			if err := s.queueAlert(c.Request.Context(), alert); err != nil {
+			if err := s.queueAlert(c.Request.Context(), alert, recipientRouted[alert]); err != nil {
 				reject(rejectReasonQueueError, err, http.StatusInternalServerError, alert)
 				return
 			}
@@ -285,7 +285,8 @@ func (s *Server) processQueuedAlert(ctx context.Context, alert *types.Alert) err
 
 	// Attempt to set the Slack channel ID (if not already set).
 	// Errors here are non-retryable, as they indicate invalid input, except for failed recipient lookups.
-	if _, err := s.setSlackChannelID(ctx, nil, alert); err != nil {
+	recipientRouted, err := s.setSlackChannelID(ctx, nil, alert)
+	if err != nil {
 		// Recipient resolver and Slack lookup failures may be transient, and are retried.
 		if routingErrorStatus(err) >= http.StatusInternalServerError {
 			return newRetryableProcessingError("failed to determine Slack channel ID: %w", err)
@@ -340,7 +341,7 @@ func (s *Server) processQueuedAlert(ctx context.Context, alert *types.Alert) err
 
 	// Queue the alert for processing.
 	// Errors here are retryable, as they may indicate transient queuing issues.
-	if err := s.queueAlert(ctx, alert); err != nil {
+	if err := s.queueAlert(ctx, alert, recipientRouted[alert]); err != nil {
 		return newRetryableProcessingError("failed to queue alert: %w", err)
 	}
 
@@ -434,10 +435,11 @@ func (s *Server) validateChannelInfo(channel string, channelInfo *ChannelInfo) e
 //  4. If the alert has a non-empty route key, use the mapping rules to find the channel ID.
 //  5. If the alert has neither a recipient key nor a route key, use the fallback mapping if it exists.
 //
-// It returns the alerts that were routed to a recipient. If no channel ID can be determined for at least one of the
-// alerts, an error is returned (see routingErrorStatus for its status code).
-func (s *Server) setSlackChannelID(ctx context.Context, c *gin.Context, alerts ...*types.Alert) (map[*types.Alert]struct{}, error) {
-	recipientRouted := make(map[*types.Alert]struct{})
+// It returns the alerts that were routed to a recipient, with their handoff channels (see handoffChannel). If no
+// channel ID can be determined for at least one of the alerts, an error is returned (see routingErrorStatus for its
+// status code).
+func (s *Server) setSlackChannelID(ctx context.Context, c *gin.Context, alerts ...*types.Alert) (recipientRouting, error) {
+	recipientRouted := make(recipientRouting)
 
 	if len(alerts) == 0 {
 		return recipientRouted, nil
@@ -486,7 +488,7 @@ func (s *Server) setSlackChannelID(ctx context.Context, c *gin.Context, alerts .
 		}
 
 		if routed {
-			recipientRouted[alert] = struct{}{}
+			recipientRouted[alert] = s.handoffChannel(apiSettings, alert)
 			continue
 		}
 

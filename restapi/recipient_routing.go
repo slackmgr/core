@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/types"
 )
@@ -34,6 +36,10 @@ const (
 	recipientResultError     = "error"
 	recipientResultTimeout   = "timeout"
 )
+
+// recipientRouting holds the alerts of a request that were routed to a recipient, with the channel that the issue of
+// each alert can be handed off to (see handoffChannel), or an empty string if none.
+type recipientRouting map[*types.Alert]string
 
 // WithRecipientResolver enables routing of alerts to single Slack users, as direct messages. The resolver is
 // called for each alert with a recipientKey and no slackChannelId, and decides which user the key means, and
@@ -125,6 +131,42 @@ func (s *Server) routeToRecipient(ctx context.Context, principal *types.Principa
 	alert.SlackChannelID = channelID
 
 	return true, nil
+}
+
+// handoffChannel returns the channel that the issue of an alert routed to a recipient can be handed off to (see
+// [types.Handoff]): the channel of the routing rule that its route key and alert type match, as if the alert had no
+// recipient key. Match-all rules are skipped, since they are catch-alls rather than the channel of a team. It returns
+// an empty string if the alert has no route key, the handoff is disabled, or no rule matches.
+func (s *Server) handoffChannel(apiSettings *config.APISettings, alert *types.Alert) string {
+	if alert.RouteKey == "" || alert.Handoff.IsDisabled() {
+		return ""
+	}
+
+	match, ok := apiSettings.MatchRule(alert.RouteKey, alert.Type, s.logger)
+	if !ok || match.Type == types.RouteMatchAll {
+		return ""
+	}
+
+	return match.Rule.Channel
+}
+
+// dropHandoffChannel logs that the handoff channel of an alert was dropped, since the principal may not send alerts
+// to it (or the authorizer failed). The alert itself is accepted.
+func (s *Server) dropHandoffChannel(c *gin.Context, principal *types.Principal, channelID string, err error) {
+	logger := s.logger.WithField("principal", principal.ID).WithField("handoff_channel_id", channelID)
+
+	if errors.Is(err, types.ErrForbidden) {
+		logger.Debug("Handoff channel dropped: the principal may not send alerts to it")
+		return
+	}
+
+	// The request fails later anyway, and is logged as a client closed request.
+	if clientClosedRequest(c, err) {
+		logger.Debug("Handoff channel dropped: the client closed the request")
+		return
+	}
+
+	logger.WithField("error", err.Error()).Info("Handoff channel dropped: channel authorization failed")
 }
 
 // resolveRecipient calls the recipient resolver with the configured timeout, and records the result metrics. It

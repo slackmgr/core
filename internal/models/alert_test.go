@@ -43,6 +43,39 @@ func TestNewAlertFromQueueItem(t *testing.T) {
 		assert.Contains(t, err.Error(), "failed to unmarshal message body")
 	})
 
+	t.Run("reads the handoff channel of the queue body", func(t *testing.T) {
+		t.Parallel()
+
+		body := AlertQueueBody{
+			Alert:            types.Alert{SlackChannelID: "D12345", RouteKey: "team-a", Handoff: &types.Handoff{ButtonText: "Escalate"}},
+			HandoffChannelID: "C12345",
+		}
+
+		jsonBody, err := json.Marshal(&body)
+		require.NoError(t, err)
+
+		msg, err := NewAlertFromQueueItem(&types.FifoQueueItem{Body: string(jsonBody)})
+		require.NoError(t, err)
+
+		alert, ok := msg.(*Alert)
+		require.True(t, ok)
+		assert.Equal(t, "D12345", alert.SlackChannelID)
+		assert.Equal(t, "C12345", alert.HandoffChannelID)
+		require.NotNil(t, alert.Handoff)
+		assert.Equal(t, "Escalate", alert.Handoff.ButtonText)
+	})
+
+	t.Run("plain alert body has no handoff channel", func(t *testing.T) {
+		t.Parallel()
+
+		msg, err := NewAlertFromQueueItem(&types.FifoQueueItem{Body: `{"slackChannelId":"C12345"}`})
+		require.NoError(t, err)
+
+		alert, ok := msg.(*Alert)
+		require.True(t, ok)
+		assert.Empty(t, alert.HandoffChannelID)
+	})
+
 	t.Run("creates alert from valid JSON", func(t *testing.T) {
 		t.Parallel()
 

@@ -44,6 +44,20 @@ type stubSlackClient struct {
 	removeArchivedButtonsErr      error
 	removedArchivedButtons        []string
 	removeArchivedButtonsDeadline bool
+
+	// handoffNoticeErr, if set, is returned by PostHandoffNotice. handoffNotices records the calls, as
+	// "<direct message channel>:<user>:<issue channel>".
+	handoffNoticeErr error
+	handoffNotices   []string
+}
+
+func (s *stubSlackClient) PostHandoffNotice(_ context.Context, issue *models.Issue, directMessageChannelID, userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.handoffNotices = append(s.handoffNotices, directMessageChannelID+":"+userID+":"+issue.LastAlert.SlackChannelID)
+
+	return s.handoffNoticeErr
 }
 
 func (s *stubSlackClient) RemoveArchivedButtons(ctx context.Context, issue *models.Issue) error {

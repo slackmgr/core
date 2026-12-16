@@ -1,0 +1,262 @@
+package manager
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/types"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// newHandoffTestIssue returns an open issue in dmTestChannel that can be handed off to dmTestAlertsChan.
+func newHandoffTestIssue(t *testing.T) *models.Issue {
+	t.Helper()
+
+	alert, _, _ := newTestAlertFromData(t, types.Alert{
+		SlackChannelID: dmTestChannel,
+		CorrelationID:  "corr-123",
+		Header:         "header",
+		Severity:       types.AlertError,
+		Timestamp:      time.Now(),
+	})
+	alert.OriginalSlackChannelID = dmTestChannel
+	alert.HandoffChannelID = dmTestAlertsChan
+
+	return models.NewIssue(alert, &mockLogger{})
+}
+
+// newHandoffCmd returns a move issue command with the handoff parameter, as sent by the handoff button.
+func newHandoffCmd() *models.Command {
+	return models.NewCommand(dmTestChannel, "ts", "", "URECIPIENT", "Recipient", models.CommandActionMoveIssue, map[string]any{models.MoveIssueParamHandoff: true})
+}
+
+// newHandoffTestChannelManager returns a channel manager for dmTestChannel, which is a direct message, with Slack
+// and DB doubles that record their calls.
+func newHandoffTestChannelManager(t *testing.T, calls *[]string) (*channelManager, *moveRecordingSlackClient) {
+	t.Helper()
+
+	slackClient := &moveRecordingSlackClient{calls: calls}
+	slackClient.directMessages = map[string]bool{dmTestChannel: true}
+
+	return newTestChannelManager(t, dmTestChannel, &moveRecordingDB{calls: calls}, slackClient, &NoopChannelLocker{}), slackClient
+}
+
+func TestChannelManager_Handoff(t *testing.T) {
+	t.Parallel()
+
+	t.Run("moves the issue to the handoff channel and posts a notice", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		cm, slackClient := newHandoffTestChannelManager(t, &calls)
+		recorder, sink := newTestRecorder(t)
+		cm.insights = recorder
+
+		issue := newHandoffTestIssue(t)
+
+		save, err := cm.handleMoveIssueCmd(context.Background(), issue, newHandoffCmd(), &mockLogger{})
+
+		require.NoError(t, err)
+		assert.False(t, save, "moveIssue saves the issue")
+		assert.Equal(t, dmTestAlertsChan, issue.LastAlert.SlackChannelID)
+		assert.True(t, issue.IsHandedOff())
+		assert.Equal(t, "Recipient", issue.MovedByUser)
+		assert.Equal(t, []string{"slack.Delete", "db.SaveMoveMapping", "db.MoveIssue:pending=true", "slack.UpdateSingleIssue:" + dmTestAlertsChan + ":pending=false", "db.SaveIssue"}, calls)
+		assert.Equal(t, []string{dmTestChannel + ":URECIPIENT:" + dmTestAlertsChan}, slackClient.handoffNotices)
+
+		flush(recorder)
+
+		moved := sink.ofType(types.InsightsEventIssueMoved)
+		require.Len(t, moved, 1)
+		assert.Equal(t, types.InsightsReasonHandoff, moved[0].Reason)
+		assert.Equal(t, dmTestChannel, moved[0].ChannelID)
+		assert.Equal(t, dmTestAlertsChan, moved[0].RelatedChannelID)
+		assert.Equal(t, "Recipient", moved[0].ActorName)
+	})
+
+	t.Run("notice error is logged, the move succeeds", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		cm, slackClient := newHandoffTestChannelManager(t, &calls)
+		slackClient.handoffNoticeErr = errors.New("slack down")
+
+		issue := newHandoffTestIssue(t)
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), issue, newHandoffCmd(), &mockLogger{})
+
+		require.NoError(t, err)
+		assert.True(t, issue.IsHandedOff())
+	})
+
+	t.Run("issue that can no longer be handed off is skipped", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		cm, slackClient := newHandoffTestChannelManager(t, &calls)
+
+		issue := newHandoffTestIssue(t)
+		issue.LastAlert.Severity = types.AlertResolved
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), issue, newHandoffCmd(), &mockLogger{})
+
+		require.NoError(t, err)
+		assert.Empty(t, calls)
+		assert.Empty(t, slackClient.handoffNotices)
+		assert.Equal(t, dmTestChannel, issue.LastAlert.SlackChannelID)
+	})
+
+	t.Run("not a direct message", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		cm, slackClient := newHandoffTestChannelManager(t, &calls)
+		slackClient.directMessages = nil
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), newHandoffTestIssue(t), newHandoffCmd(), &mockLogger{})
+
+		require.ErrorContains(t, err, "is not a direct message")
+		assert.Empty(t, calls)
+	})
+
+	t.Run("direct message check fails", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		cm, slackClient := newHandoffTestChannelManager(t, &calls)
+		slackClient.directMessageErr = errors.New("slack down")
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), newHandoffTestIssue(t), newHandoffCmd(), &mockLogger{})
+
+		require.ErrorContains(t, err, "slack down")
+		assert.Empty(t, calls)
+	})
+
+	t.Run("handoff channel is not an alert channel", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		cm, slackClient := newHandoffTestChannelManager(t, &calls)
+		slackClient.isAlertChannelFn = func(context.Context, string) (bool, string, error) { return false, "bot is not in channel", nil }
+
+		issue := newHandoffTestIssue(t)
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), issue, newHandoffCmd(), &mockLogger{})
+
+		require.ErrorContains(t, err, "bot is not in channel")
+		assert.Empty(t, calls)
+		assert.Equal(t, dmTestChannel, issue.LastAlert.SlackChannelID)
+	})
+
+	t.Run("alert channel check fails", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		cm, slackClient := newHandoffTestChannelManager(t, &calls)
+		slackClient.isAlertChannelFn = func(context.Context, string) (bool, string, error) { return false, "", errors.New("slack down") }
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), newHandoffTestIssue(t), newHandoffCmd(), &mockLogger{})
+
+		require.ErrorContains(t, err, "slack down")
+		assert.Empty(t, calls)
+	})
+
+	t.Run("failed move posts no notice", func(t *testing.T) {
+		t.Parallel()
+
+		var calls []string
+
+		cm, slackClient := newHandoffTestChannelManager(t, &calls)
+		slackClient.deleteErr = errors.New("slack down")
+
+		issue := newHandoffTestIssue(t)
+
+		_, err := cm.handleMoveIssueCmd(context.Background(), issue, newHandoffCmd(), &mockLogger{})
+
+		require.ErrorContains(t, err, "slack down")
+		assert.False(t, issue.IsHandedOff())
+		assert.Empty(t, slackClient.handoffNotices)
+	})
+}
+
+func TestChannelManager_MoveIssue_HandedOffIssueIsNotMoved(t *testing.T) {
+	t.Parallel()
+
+	for _, reason := range []models.MoveIssueReason{models.MoveIssueReasonUserCommand, models.MoveIssueReasonEscalation, models.MoveIssueReasonHandoff} {
+		t.Run(string(reason), func(t *testing.T) {
+			t.Parallel()
+
+			var calls []string
+
+			cm := newTestChannelManager(t, dmTestAlertsChan, &moveRecordingDB{calls: &calls}, &moveRecordingSlackClient{calls: &calls}, &NoopChannelLocker{})
+
+			issue := newHandoffTestIssue(t)
+			issue.RegisterMoveRequest(models.MoveIssueReasonHandoff, "Recipient", dmTestAlertsChan, "alerts")
+
+			require.NoError(t, cm.moveIssue(context.Background(), issue, "C-OTHER", reason, "user", &mockLogger{}))
+
+			assert.Empty(t, calls)
+			assert.Equal(t, dmTestAlertsChan, issue.LastAlert.SlackChannelID)
+			assert.True(t, issue.IsHandedOff())
+		})
+	}
+}
+
+// archiveMappingDB returns a move mapping with the given reason, and records deleted move mappings.
+type archiveMappingDB struct {
+	stubDB
+
+	reason  models.MoveIssueReason
+	deleted []string
+}
+
+func (d *archiveMappingDB) FindMoveMapping(_ context.Context, channelID, correlationID string) (json.RawMessage, error) {
+	return json.Marshal(models.NewMoveMapping(correlationID, channelID, dmTestAlertsChan, d.reason))
+}
+
+func (d *archiveMappingDB) DeleteMoveMapping(_ context.Context, channelID, correlationID string) error {
+	d.deleted = append(d.deleted, channelID+":"+correlationID)
+	return nil
+}
+
+func TestChannelManager_RegisterIssueAsArchived_MoveMappings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		reason      models.MoveIssueReason
+		wantDeleted []string
+	}{
+		{reason: models.MoveIssueReasonHandoff, wantDeleted: []string{dmTestChannel + ":corr-123"}},
+		{reason: models.MoveIssueReasonEscalation, wantDeleted: []string{dmTestChannel + ":corr-123"}},
+		{reason: models.MoveIssueReasonUserCommand},
+	}
+
+	for _, tt := range tests {
+		t.Run(string(tt.reason), func(t *testing.T) {
+			t.Parallel()
+
+			db := &archiveMappingDB{reason: tt.reason}
+			cm := newTestChannelManager(t, dmTestAlertsChan, db, &stubSlackClient{}, &NoopChannelLocker{})
+
+			issue := newHandoffTestIssue(t)
+			issue.RegisterMoveRequest(tt.reason, "user", dmTestAlertsChan, "alerts")
+
+			require.NoError(t, cm.registerIssueAsArchived(context.Background(), issue))
+
+			assert.True(t, issue.Archived)
+			assert.Equal(t, tt.wantDeleted, db.deleted)
+		})
+	}
+}

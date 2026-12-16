@@ -79,6 +79,8 @@ func IssueDetailsAssets(issue *models.Issue) (slack.Blocks, error) {
 			a.MoveReason = "Escalation"
 		case models.MoveIssueReasonUserCommand:
 			a.MoveReason = fmt.Sprintf("User command (%s)", issue.MovedByUser)
+		case models.MoveIssueReasonHandoff:
+			a.MoveReason = fmt.Sprintf("Handoff from direct message (%s)", issue.MovedByUser)
 		default:
 			a.MoveReason = string(issue.MoveReason)
 		}

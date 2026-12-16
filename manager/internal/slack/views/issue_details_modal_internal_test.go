@@ -150,6 +150,13 @@ func TestIssueDetailsAssets_MoveReason(t *testing.T) {
 			wantJSON:    "User command (alice)",
 		},
 		{
+			name:        "handoff includes username",
+			isMoved:     true,
+			moveReason:  models.MoveIssueReasonHandoff,
+			movedByUser: "bob",
+			wantJSON:    "Handoff from direct message (bob)",
+		},
+		{
 			name:       "unknown reason → raw value",
 			isMoved:    true,
 			moveReason: models.MoveIssueReason("CUSTOM"),

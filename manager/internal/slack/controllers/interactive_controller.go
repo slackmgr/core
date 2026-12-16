@@ -21,6 +21,7 @@ const (
 	CreateIssueModal           = "issue_create_modal"
 	MoveIssueAction            = "issue_move"
 	MoveIssueModal             = "issue_move_modal"
+	HandoffAction              = "issue_handoff"
 	ViewIssueAction            = "view_issue_details"
 	ViewIssueActionModal       = "view_issue_details_modal" // #nosec G101
 	ConfirmWebhookModal        = "confirm_webhook_modal"
@@ -162,6 +163,8 @@ func (c *interactiveController) blockActionsHandler(ctx context.Context, evt *so
 		c.handleWebhookRequest(ctx, interaction, interaction.ActionCallback.BlockActions[0], logger)
 	case strings.HasPrefix(actionID, OptionButtonActionIDPrefix):
 		c.handleIssueOptionsButtonRequest(ctx, interaction, interaction.ActionCallback.BlockActions[0], logger)
+	case actionID == HandoffAction:
+		c.handleHandoffRequest(ctx, interaction, logger)
 	default:
 		logger.Errorf("Unknown action ID %s in block action event", interaction.ActionCallback.BlockActions[0].ActionID)
 	}
@@ -229,6 +232,13 @@ func (c *interactiveController) handleMoveIssueRequest(ctx context.Context, inte
 
 	if issue.Archived {
 		if err := c.apiClient.SendResponse(ctx, interaction.Channel.ID, interaction.ResponseURL, "ephemeral", "Sorry, but the issue is archived and cannot be moved."); err != nil {
+			logger.Errorf("Failed to send interactive response: %s", err)
+		}
+		return
+	}
+
+	if issue.IsHandedOff() {
+		if err := c.apiClient.SendResponse(ctx, interaction.Channel.ID, interaction.ResponseURL, "ephemeral", "Sorry, but the issue was handed off from a direct message, and cannot be moved again."); err != nil {
 			logger.Errorf("Failed to send interactive response: %s", err)
 		}
 		return

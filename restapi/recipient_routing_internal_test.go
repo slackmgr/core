@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
@@ -275,5 +278,149 @@ func TestRoutingErrorStatus(t *testing.T) {
 
 	for _, tt := range tests {
 		assert.Equal(t, tt.want, routingErrorStatus(tt.err), tt.err.Error())
+	}
+}
+
+func TestServer_RecipientRouting_HandoffChannel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		authorization string
+		body          string
+		wantChannel   string
+		wantHandoff   string
+	}{
+		{name: "route key maps to the handoff channel", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"allowed-key"}`, wantChannel: recipientDMChannel, wantHandoff: allowedChannel},
+		{name: "route key is case-insensitive", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":" Allowed-Key "}`, wantChannel: recipientDMChannel, wantHandoff: allowedChannel},
+		{name: "forbidden handoff channel is dropped, alert accepted", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"forbidden-key"}`, wantChannel: recipientDMChannel},
+		{name: "unrestricted principal may hand off to any channel", authorization: bearer(testKeyUnrestricted), body: `{"header":"h","recipientKey":"user","routeKey":"forbidden-key"}`, wantChannel: recipientDMChannel, wantHandoff: forbiddenChannel},
+		{name: "handoff disabled", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"allowed-key","handoff":{"disabled":true}}`, wantChannel: recipientDMChannel},
+		{name: "handoff button text only", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"allowed-key","handoff":{"buttonText":"Escalate"}}`, wantChannel: recipientDMChannel, wantHandoff: allowedChannel},
+		{name: "no route key", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user"}`, wantChannel: recipientDMChannel},
+		{name: "unknown route key", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"unknown-key"}`, wantChannel: recipientDMChannel},
+		{name: "fallback to route key has no handoff", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"nobody","routeKey":"allowed-key"}`, wantChannel: allowedChannel},
+		{name: "channel alert has no handoff", authorization: bearer(testKeyRestricted), body: `{"header":"h","routeKey":"allowed-key"}`, wantChannel: allowedChannel},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ts := newRecipientTestServer(t, true)
+
+			w := ts.post(t, "/alerts", tt.body, tt.authorization)
+			require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+
+			queued := ts.queuedAlerts()
+			require.Len(t, queued, 1)
+			assert.Equal(t, tt.wantChannel, queued[0].SlackChannelID)
+			assert.Equal(t, []string{tt.wantHandoff}, ts.queuedHandoffChannels())
+		})
+	}
+}
+
+func TestServer_RecipientRouting_HandoffChannel_QueuedAlert(t *testing.T) {
+	t.Parallel()
+
+	ts := newRecipientTestServer(t, true)
+
+	// Queued alerts have no principal, so the handoff channel is not authorized.
+	require.NoError(t, ts.processQueuedAlert(t.Context(), &types.Alert{Header: "h", RecipientKey: "user", RouteKey: "forbidden-key"}))
+	require.Len(t, ts.queuedAlerts(), 1)
+	assert.Equal(t, recipientDMChannel, ts.queuedAlerts()[0].SlackChannelID)
+	assert.Equal(t, []string{forbiddenChannel}, ts.queuedHandoffChannels())
+}
+
+func TestServer_HandoffChannel(t *testing.T) {
+	t.Parallel()
+
+	settings := &config.APISettings{
+		RoutingRules: []*config.RoutingRule{
+			{Name: "team-a", Equals: []string{"team-a"}, Channel: "C0000000001"},
+			{Name: "team-a-db", Equals: []string{"team-a"}, AlertType: "db", Channel: "C0000000002"},
+			{Name: "prefix", HasPrefix: []string{"team-b"}, Channel: "C0000000003"},
+			{Name: "catch-all", MatchAll: true, Channel: "C0000000009"},
+		},
+	}
+	require.NoError(t, settings.InitAndValidate(&mockLogger{}))
+
+	server, _, _ := newTestServer(t)
+
+	tests := []struct {
+		name  string
+		alert *types.Alert
+		want  string
+	}{
+		{name: "equals match", alert: &types.Alert{RouteKey: "team-a"}, want: "C0000000001"},
+		{name: "alert type wins", alert: &types.Alert{RouteKey: "team-a", Type: "db"}, want: "C0000000002"},
+		{name: "unknown alert type uses rule without type", alert: &types.Alert{RouteKey: "team-a", Type: "web"}, want: "C0000000001"},
+		{name: "prefix match", alert: &types.Alert{RouteKey: "team-b-api"}, want: "C0000000003"},
+		{name: "match-all rule is skipped", alert: &types.Alert{RouteKey: "team-c"}, want: ""},
+		{name: "no route key", alert: &types.Alert{}, want: ""},
+		{name: "disabled", alert: &types.Alert{RouteKey: "team-a", Handoff: &types.Handoff{Disabled: true}}, want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, server.handoffChannel(settings, tt.alert))
+		})
+	}
+}
+
+func TestServer_RecipientRouting_HandoffChannel_AuthorizerFails(t *testing.T) {
+	t.Parallel()
+
+	ts := newRecipientTestServer(t, true)
+	ts.WithAuthorizer(&channelAuthorizerStub{err: errors.New("policy service unavailable")})
+
+	w := ts.post(t, "/alerts", `{"header":"h","recipientKey":"user","routeKey":"forbidden-key"}`, bearer(testKeyUnrestricted))
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+
+	require.Len(t, ts.queuedAlerts(), 1)
+	assert.Equal(t, recipientDMChannel, ts.queuedAlerts()[0].SlackChannelID)
+	assert.Equal(t, []string{""}, ts.queuedHandoffChannels(), "the handoff channel is dropped, the alert is accepted")
+}
+
+func TestServer_DropHandoffChannel_LogLevel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		cancelled bool
+		err       error
+		wantLevel string
+		wantMsg   string
+	}{
+		{name: "forbidden", err: fmt.Errorf("denied: %w", types.ErrForbidden), wantLevel: "debug", wantMsg: "Handoff channel dropped: the principal may not send alerts to it"},
+		{name: "client closed request", cancelled: true, err: context.Canceled, wantLevel: "debug", wantMsg: "Handoff channel dropped: the client closed the request"},
+		{name: "authorizer failure", err: errors.New("policy service unavailable"), wantLevel: "info", wantMsg: "Handoff channel dropped: channel authorization failed"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server, _, _ := newTestServer(t)
+			logger := newCapturingLogger()
+			server.logger = logger
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			if tt.cancelled {
+				cancel()
+			}
+
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, "/alerts", nil)
+
+			server.dropHandoffChannel(c, &types.Principal{ID: "p"}, allowedChannel, tt.err)
+
+			require.Len(t, *logger.entries, 1)
+			assert.Equal(t, tt.wantLevel, (*logger.entries)[0].level)
+			assert.Equal(t, tt.wantMsg, (*logger.entries)[0].msg)
+		})
 	}
 }

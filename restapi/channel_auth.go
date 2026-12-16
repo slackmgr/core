@@ -38,14 +38,16 @@ func (s *Server) effectiveChannelAuthorizer(settings *config.APISettings) types.
 // channel, and to every channel that its escalations may move the issue to (moveToChannel). It must be called
 // after the channels have been resolved by setSlackChannelID. Requests without a principal (authentication
 // disabled, or anonymous in permissive mode) are not restricted. The channel of alerts routed to a recipient
-// (recipientRouted) is not checked: the recipient resolver has already authorized the principal.
+// (recipientRouted) is not checked: the recipient resolver has already authorized the principal. Their handoff
+// channels are checked instead, and dropped from recipientRouted if not allowed: the alert is still accepted, but
+// its issue cannot be handed off.
 //
 // The channels are validated first (see validateAlertChannels), so that the authorizer only gets well-formed
 // channel IDs, and error messages never echo raw input.
 //
 // It returns the first alert that is not allowed, and an *alertRejectionError with the reason
 // rejectReasonValidation, rejectReasonForbiddenChannel, or rejectReasonAuthorizationFailed if the authorizer failed.
-func (s *Server) authorizeAlertChannels(c *gin.Context, alerts []*types.Alert, recipientRouted map[*types.Alert]struct{}) (*types.Alert, error) {
+func (s *Server) authorizeAlertChannels(c *gin.Context, alerts []*types.Alert, recipientRouted recipientRouting) (*types.Alert, error) {
 	principal := principalFromContext(c)
 	if principal == nil {
 		return nil, nil
@@ -72,7 +74,14 @@ func (s *Server) authorizeAlertChannels(c *gin.Context, alerts []*types.Alert, r
 	}
 
 	for _, alert := range alerts {
-		if _, ok := recipientRouted[alert]; ok {
+		if handoffChannelID, ok := recipientRouted[alert]; ok {
+			if handoffChannelID != "" {
+				if err := authorize(handoffChannelID); err != nil {
+					s.dropHandoffChannel(c, principal, handoffChannelID, err)
+					recipientRouted[alert] = ""
+				}
+			}
+
 			continue
 		}
 

@@ -1831,3 +1831,56 @@ func TestSlackTimestampToTime(t *testing.T) {
 	assert.WithinDuration(t, time.Now(), slackTimestampToTime("invalid"), time.Minute)
 	assert.WithinDuration(t, time.Now(), slackTimestampToTime("1700000000.abc"), time.Minute)
 }
+
+func TestIssue_Handoff(t *testing.T) {
+	t.Parallel()
+
+	newIssue := func() *Issue {
+		alert := &Alert{
+			Alert:                  types.Alert{SlackChannelID: "D1", Header: "h", Severity: types.AlertError, CorrelationID: "corr", Timestamp: time.Now()},
+			OriginalSlackChannelID: "D1",
+			HandoffChannelID:       "C1",
+		}
+
+		return NewIssue(alert, &mockLogger{})
+	}
+
+	tests := []struct {
+		name           string
+		modify         func(issue *Issue)
+		wantCan        bool
+		wantHandedOff  bool
+		wantMoveReason MoveIssueReason
+	}{
+		{name: "open issue with handoff channel", modify: func(*Issue) {}, wantCan: true},
+		{name: "no handoff channel", modify: func(i *Issue) { i.LastAlert.HandoffChannelID = "" }},
+		{name: "disabled", modify: func(i *Issue) { i.LastAlert.Handoff = &types.Handoff{Disabled: true} }},
+		{name: "button text only", modify: func(i *Issue) { i.LastAlert.Handoff = &types.Handoff{ButtonText: "Go"} }, wantCan: true},
+		{name: "resolved", modify: func(i *Issue) { i.LastAlert.Severity = types.AlertResolved }},
+		{name: "archived", modify: func(i *Issue) { i.Archived = true }},
+		{
+			name:           "handed off",
+			modify:         func(i *Issue) { i.RegisterMoveRequest(MoveIssueReasonHandoff, "user", "C1", "team") },
+			wantHandedOff:  true,
+			wantMoveReason: MoveIssueReasonHandoff,
+		},
+		{
+			name:           "moved by user command",
+			modify:         func(i *Issue) { i.RegisterMoveRequest(MoveIssueReasonUserCommand, "user", "C1", "team") },
+			wantMoveReason: MoveIssueReasonUserCommand,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			issue := newIssue()
+			tt.modify(issue)
+
+			assert.Equal(t, tt.wantCan, issue.CanBeHandedOff())
+			assert.Equal(t, tt.wantHandedOff, issue.IsHandedOff())
+			assert.Equal(t, tt.wantMoveReason, issue.MoveReason)
+		})
+	}
+}

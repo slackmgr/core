@@ -39,6 +39,11 @@ const (
 	CommandActionRemoveArchivedButtons = CommandAction("remove_archived_buttons")
 )
 
+// MoveIssueParamHandoff is the parameter of a move issue command ([CommandActionMoveIssue]) that hands the issue off
+// from its direct message to the channel of its route key (see [types.Handoff]). Its value is true. The target channel
+// is taken from the issue when the command is executed, not from the command.
+const MoveIssueParamHandoff = "handoff"
+
 // Command represents a user-initiated action within Slack that the system needs to process.
 type Command struct {
 	Timestamp               time.Time             `json:"timestamp"`

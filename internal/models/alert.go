@@ -19,27 +19,41 @@ type Alert struct {
 	OriginalSlackChannelID string `json:"originalSlackChannelId"`
 	OriginalText           string `json:"originalText"`
 
+	// HandoffChannelID is the channel that the issue of an alert in a direct message can be handed off to (see
+	// [types.Handoff]), as set by the API. Empty if the alert has no handoff.
+	HandoffChannelID string `json:"handoffChannelId,omitzero"`
+
 	ack  func()
 	nack func()
 }
 
+// AlertQueueBody is the body of the messages in the alert queue, written by the API and read by the manager: the
+// alert, plus the fields that only the API sets. A plain [types.Alert] is a valid body too.
+type AlertQueueBody struct {
+	types.Alert
+
+	// HandoffChannelID is the channel that the issue can be handed off to (see [Alert.HandoffChannelID]).
+	HandoffChannelID string `json:"handoffChannelId,omitzero"`
+}
+
 // NewAlertFromQueueItem creates a new Alert instance from a FifoQueueItem.
-// It unmarshals the JSON body of the queue item into an Alert struct.
+// It unmarshals the JSON body of the queue item (see [AlertQueueBody]) into an Alert struct.
 func NewAlertFromQueueItem(queueItem *types.FifoQueueItem) (InFlightMessage, error) {
 	if len(queueItem.Body) == 0 {
 		return nil, errors.New("alert body is empty")
 	}
 
-	var alert types.Alert
+	var body AlertQueueBody
 
-	if err := json.Unmarshal([]byte(queueItem.Body), &alert); err != nil {
+	if err := json.Unmarshal([]byte(queueItem.Body), &body); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal message body: %w", err)
 	}
 
 	return &Alert{
-		Alert: alert,
-		ack:   queueItem.Ack,
-		nack:  queueItem.Nack,
+		Alert:            body.Alert,
+		HandoffChannelID: body.HandoffChannelID,
+		ack:              queueItem.Ack,
+		nack:             queueItem.Nack,
 	}, nil
 }
 

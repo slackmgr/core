@@ -79,9 +79,22 @@ Issues in direct messages work like issues in channels, with these differences:
 
 - **Stable recipients:** the resolver must return the same recipient for the same alert for as long as its issue is open. An issue stays in the direct message it was created in: if the answer changes, later alerts create a new issue in the new recipient's direct message, and the old issue is left behind (until it is resolved or archived). For targets that rotate, such as on-call schedules, route to a shared channel instead, and use mentions
 - **Admin rights:** the recipient is an admin of their own direct message, so they can resolve, mute and terminate issues there, and use webhooks for channel admins
-- **No moves:** issues cannot be moved out of or into a direct message. Alerts routed to a direct message with an escalation `moveToChannel` are rejected with HTTP 400, and the manager ignores such moves
+- **No moves, except handoff:** issues cannot be moved into a direct message, and only a handoff (see below) moves them out of one. Alerts routed to a direct message with an escalation `moveToChannel` are rejected with HTTP 400, and the manager ignores such moves
 - **Metrics:** all direct messages share the `channel` label value `direct_message`
 - **Recipients that leave:** the direct message with a deactivated user is reported as archived, and alerts to it are rejected with HTTP 400
+
+#### Handing off direct message issues
+
+The team that sends an alert to a person often wants to follow up. An alert routed to a recipient that also has a `routeKey` gets a button in the direct message ("Move to team channel" by default) that lets the recipient **hand off** the issue to the channel that the route key and alert type map to: the same channel the alert would reach without a recipient key. After a confirmation, the issue is moved to that channel, like a regular move:
+
+- **One-way:** a handed off issue cannot be moved back to the direct message, or on to another channel (by a Slack user or an escalation)
+- **Later alerts** with the same correlation ID follow the issue to the channel. When the issue is archived, the handoff ends: a new issue with the same correlation ID starts in the direct message again
+- **Notice:** the Slack post is removed from the direct message, and a short notice tells who handed off the issue, and where to
+- **Admin rights:** in the channel, the channel's admin rules apply, so the recipient may no longer be an admin of the issue
+- **Target channel:** the API looks up the channel for each alert, with the routing rules (match-all rules are skipped, so no rule match means no button), and passes it to the manager with the alert. If channel authorization is enabled, and the caller may not send alerts to the channel, the alert is still accepted, but without the button. The manager checks when the button is clicked that the app is a member of the channel
+- **Configuration:** the button text is set by `ManagerSettings.HandoffButtonText`, and per alert by `handoff.buttonText` (at most 25 characters). `handoff.disabled` turns the handoff off for the alert. The button is not shown once the issue is resolved or archived
+
+Handoffs are processed as `move_issue` commands, and recorded as `issue.moved` insights events with the reason `handoff`.
 
 The calls of the resolver are counted in `recipient_resolutions_total{result}` (`found`, `not_found`, `forbidden`, `error`, `timeout`), and timed in `recipient_resolution_duration_seconds`. The Prometheus webhook reads the recipient key from the `recipientKey` or `recipient_key` annotation or label.
 

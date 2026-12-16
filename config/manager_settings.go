@@ -35,6 +35,10 @@ const (
 	// DefaultAppFriendlyName is the application name shown in Slack messages and modals.
 	// Used in greeting messages, help text, and error dialogs to identify the bot.
 	DefaultAppFriendlyName = "Slack Manager"
+
+	// DefaultHandoffButtonText is the label of the handoff button on issues in direct messages, when the alert
+	// does not set one (see [types.Handoff]).
+	DefaultHandoffButtonText = "Move to team channel"
 )
 
 // Issue archiving delay constants control when resolved issues are automatically archived.
@@ -273,6 +277,12 @@ type ManagerSettings struct {
 	// greeting messages. Used to identify the bot in user-facing text.
 	// Default: "Slack Manager"
 	AppFriendlyName string `json:"appFriendlyName" mapstructure:"appFriendlyName" yaml:"appFriendlyName"`
+
+	// HandoffButtonText is the label of the button that lets the recipient of an issue in a direct message hand
+	// the issue off to the channel of its route key (see [types.Handoff]). Alerts can override it with
+	// handoff.buttonText. At most [types.MaxHandoffButtonTextLength] characters.
+	// Default: "Move to team channel"
+	HandoffButtonText string `json:"handoffButtonText" mapstructure:"handoffButtonText" yaml:"handoffButtonText"`
 
 	// GlobalAdmins is a list of Slack user IDs (e.g., "U1234567890") with admin permissions
 	// in all channels. Global admins can resolve, terminate, and mute issues in any channel.
@@ -597,6 +607,16 @@ func (s *ManagerSettings) InitAndValidate() error {
 
 	if s.AppFriendlyName == "" {
 		s.AppFriendlyName = DefaultAppFriendlyName
+	}
+
+	s.HandoffButtonText = strings.TrimSpace(s.HandoffButtonText)
+
+	if s.HandoffButtonText == "" {
+		s.HandoffButtonText = DefaultHandoffButtonText
+	}
+
+	if len(s.HandoffButtonText) > types.MaxHandoffButtonTextLength {
+		return fmt.Errorf("handoffButtonText is too long, expected length <=%d", types.MaxHandoffButtonTextLength)
 	}
 
 	for i, userID := range s.GlobalAdmins {

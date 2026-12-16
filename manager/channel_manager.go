@@ -972,7 +972,7 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 }
 
 // registerIssueAsArchived marks the issue as archived (but does not update it in the database).
-// It also deletes any escalation move mappings related to the issue, if applicable.
+// It also deletes any escalation or handoff move mappings related to the issue, if applicable.
 func (c *channelManager) registerIssueAsArchived(ctx context.Context, issue *models.Issue) error {
 	issue.RegisterArchiving()
 
@@ -990,12 +990,14 @@ func (c *channelManager) registerIssueAsArchived(ctx context.Context, issue *mod
 			return fmt.Errorf("failed to unmarshal move mapping body: %w", err)
 		}
 
-		if moveMapping.Reason == models.MoveIssueReasonEscalation {
+		// Escalation and handoff moves apply to a single issue: a new issue with the same correlation ID starts over
+		// in the original channel (for a handoff, the direct message, so that the recipient decides again).
+		if moveMapping.Reason == models.MoveIssueReasonEscalation || moveMapping.Reason == models.MoveIssueReasonHandoff {
 			if err := c.db.DeleteMoveMapping(ctx, moveMapping.OriginalChannelID, moveMapping.CorrelationID); err != nil {
-				return fmt.Errorf("failed to delete escalation move mapping for issue %s in channel %s: %w", moveMapping.CorrelationID, moveMapping.OriginalChannelID, err)
+				return fmt.Errorf("failed to delete %s move mapping for issue %s in channel %s: %w", moveMapping.Reason, moveMapping.CorrelationID, moveMapping.OriginalChannelID, err)
 			}
 
-			c.logger.WithField("correlation_id", moveMapping.CorrelationID).Info("Escalation move mapping deleted for archived issue")
+			c.logger.WithField("correlation_id", moveMapping.CorrelationID).WithField("move_reason", moveMapping.Reason).Info("Move mapping deleted for archived issue")
 		}
 	}
 
@@ -1250,6 +1252,10 @@ func (c *channelManager) handleMoveIssueCmd(ctx context.Context, issue *models.I
 		return false, errors.New("missing command parameters in move issue command")
 	}
 
+	if handoff, _ := cmd.Parameters[models.MoveIssueParamHandoff].(bool); handoff {
+		return false, c.handoffIssue(ctx, issue, cmd, logger)
+	}
+
 	targetChannel, ok := cmd.Parameters["targetChannelId"]
 	if !ok {
 		return false, errors.New("missing key 'targetChannelId' in move issue command parameters")
@@ -1281,9 +1287,61 @@ func (c *channelManager) hideIssueOptionButtons(ctx context.Context, issue *mode
 	return true, c.slackClient.UpdateSingleIssue(ctx, issue, "hide issue option buttons request")
 }
 
+// handoffIssue hands the issue off from its direct message to the channel of its route key (see [types.Handoff]), as
+// requested by the recipient with the handoff button. The target channel is taken from the issue. Issues that can no
+// longer be handed off (e.g. resolved, or already handed off by an earlier click) are skipped. After the move, a
+// notice is posted in the direct message.
+func (c *channelManager) handoffIssue(ctx context.Context, issue *models.Issue, cmd *models.Command, logger types.Logger) error {
+	if !issue.CanBeHandedOff() {
+		logger.Info("Issue can no longer be handed off, handoff skipped")
+		return nil
+	}
+
+	isDM, err := c.directMessage(ctx)
+	if err != nil {
+		return err
+	}
+
+	if !isDM {
+		return fmt.Errorf("cannot hand off issue %s: channel %s is not a direct message", issue.CorrelationID, c.channelID)
+	}
+
+	targetChannel := issue.LastAlert.HandoffChannelID
+	logger = logger.WithField("target_slack_channel_id", targetChannel)
+
+	validChannel, reason, err := c.moveTargetIsValid(ctx, targetChannel)
+	if err != nil {
+		return err
+	}
+
+	if !validChannel {
+		return fmt.Errorf("cannot hand off issue %s to channel %s: %s", issue.CorrelationID, targetChannel, reason)
+	}
+
+	if err := c.moveIssue(ctx, issue, targetChannel, models.MoveIssueReasonHandoff, cmd.UserRealName, logger); err != nil {
+		return err
+	}
+
+	if !issue.IsHandedOff() {
+		return nil
+	}
+
+	if err := c.slackClient.PostHandoffNotice(ctx, issue, c.channelID, cmd.UserID); err != nil {
+		logger.Errorf("Failed to post handoff notice in direct message: %s", err)
+	}
+
+	return nil
+}
+
 func (c *channelManager) moveIssue(ctx context.Context, issue *models.Issue, targetChannel string, reason models.MoveIssueReason, username string, logger types.Logger) error {
 	if issue.LastAlert.SlackChannelID == targetChannel {
 		logger.Errorf("Cannot move issue %s to the same channel", issue.CorrelationID)
+		return nil
+	}
+
+	// Handed off issues stay in the channel they were handed off to.
+	if issue.IsHandedOff() {
+		logger.WithField("target_slack_channel_id", targetChannel).Info("Ignoring move of handed off issue")
 		return nil
 	}
 
@@ -1383,9 +1441,15 @@ func (c *channelManager) moveIssue(ctx context.Context, issue *models.Issue, tar
 		e.ChannelID = sourceChannel
 		e.RelatedChannelID = targetChannel
 
-		if reason == models.MoveIssueReasonEscalation {
+		switch reason {
+		case models.MoveIssueReasonEscalation:
 			e.Reason = types.InsightsReasonEscalation
-		} else {
+		case models.MoveIssueReasonHandoff:
+			e.Reason = types.InsightsReasonHandoff
+			e.ActorName = username
+		case models.MoveIssueReasonUserCommand:
+			e.ActorName = username
+		default:
 			e.ActorName = username
 		}
 

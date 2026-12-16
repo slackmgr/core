@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Handoff of issues in direct messages: an alert routed to a recipient (`recipientKey`) that also has a `routeKey` gets a button that lets the recipient hand the issue off to the channel that the route key and alert type map to. The issue is moved to that channel for good: it cannot be moved back, or on to another channel. See the README, "Handing off direct message issues"
+  - API: the channel is looked up with the routing rules (match-all rules skipped) and queued with the alert (new `handoffChannelId` field in the alert queue body, set only by the API). If channel authorization is enabled and the caller may not send alerts to the channel, the alert is accepted without the button
+  - Alert field `handoff` (`types.Handoff`): `buttonText` overrides the button text, and `disabled` turns the handoff off. Added to the OpenAPI spec
+  - Manager setting `handoffButtonText` (default "Move to team channel")
+  - The button has a confirmation dialog, and sends a `move_issue` command. After the move, a notice is posted in the direct message
+  - Move mappings of handed off issues are deleted when the issue is archived, like those of escalations, so a new issue with the same correlation ID starts in the direct message again
+  - Handoffs are recorded as `issue.moved` insights events with the reason `handoff`
+
+### Changed
+- Requires `github.com/slackmgr/types` with `Alert.Handoff` (next release)
+
 ## [0.41.0] - 2026-12-16
 
 ### Changed

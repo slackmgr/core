@@ -2,10 +2,12 @@ package config_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/slackmgr/core/config"
+	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -990,4 +992,38 @@ func TestManagerSettings_Clone(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, clone)
 	})
+}
+
+func TestManagerSettings_InitAndValidate_HandoffButtonText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		text    string
+		want    string
+		wantErr string
+	}{
+		{name: "default", text: "", want: config.DefaultHandoffButtonText},
+		{name: "whitespace only", text: "   ", want: config.DefaultHandoffButtonText},
+		{name: "trimmed", text: "  Escalate to team  ", want: "Escalate to team"},
+		{name: "max length", text: strings.Repeat("a", types.MaxHandoffButtonTextLength), want: strings.Repeat("a", types.MaxHandoffButtonTextLength)},
+		{name: "too long", text: strings.Repeat("a", types.MaxHandoffButtonTextLength+1), wantErr: "handoffButtonText is too long"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			settings := &config.ManagerSettings{HandoffButtonText: tt.text}
+			err := settings.InitAndValidate()
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, settings.HandoffButtonText)
+		})
+	}
 }

@@ -634,6 +634,40 @@ func (c *Client) DeletePost(ctx context.Context, channelID, ts string) error {
 	return nil
 }
 
+// PostHandoffNotice posts a short message in the direct message that the issue was handed off from (see
+// [types.Handoff]), telling that the user handed it off to the channel the issue is in now. The message is a plain
+// bot message without issue post metadata, so it is never mistaken for an issue post.
+func (c *Client) PostHandoffNotice(ctx context.Context, issue *models.Issue, directMessageChannelID, userID string) error {
+	title := issue.LastAlert.Header
+	if title == "" {
+		title = issue.LastAlert.FallbackText
+	}
+
+	text := fmt.Sprintf(":outbox_tray: <@%s> handed off this issue to <#%s>", userID, issue.LastAlert.SlackChannelID)
+
+	if title != "" {
+		text = fmt.Sprintf(":outbox_tray: <@%s> handed off *%s* to <#%s>", userID, escapeMrkdwn(title), issue.LastAlert.SlackChannelID)
+	}
+
+	options := []slack.MsgOption{
+		slack.MsgOptionText(text, false),
+		slack.MsgOptionDisableLinkUnfurl(),
+		slack.MsgOptionDisableMediaUnfurl(),
+	}
+
+	if _, err := c.api.ChatPostMessage(ctx, directMessageChannelID, options...); err != nil {
+		return fmt.Errorf("failed to post handoff notice in direct message %s: %w", directMessageChannelID, err)
+	}
+
+	return nil
+}
+
+// escapeMrkdwn escapes the control characters of Slack mrkdwn (&, < and >), so that the text is shown as is, and any
+// mentions or links in it notify no one.
+func escapeMrkdwn(text string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
+}
+
 // BotUserID returns the Slack user ID of the bot, as reported by auth.test.
 func (c *Client) BotUserID() string {
 	return c.api.BotUserID()
@@ -971,6 +1005,10 @@ func (c *Client) getPostBlocks(issue *models.Issue, action models.SlackAction, m
 	if method != postUpdateMethodUpdateDeleted {
 		webhookButtons := getWebhookButtons(issue)
 
+		if button := c.getHandoffButton(issue); button != nil {
+			webhookButtons = append(webhookButtons, button)
+		}
+
 		if len(webhookButtons) > 0 {
 			blocks.add(postBlockSignificant, slack.NewActionBlock("issue_actions", webhookButtons...))
 		}
@@ -1109,10 +1147,35 @@ func getWebhookButtons(issue *models.Issue) []slack.BlockElement {
 	return buttons
 }
 
+// getHandoffButton returns the handoff button of an issue in a direct message (see [types.Handoff]), with a
+// confirmation dialog, or nil if the issue cannot be handed off. The label is the button text of the alert, or else
+// of the manager settings.
+func (c *Client) getHandoffButton(issue *models.Issue) *slack.ButtonBlockElement {
+	if !issue.CanBeHandedOff() {
+		return nil
+	}
+
+	text := c.managerSettings.GetSettings().HandoffButtonText
+
+	if issue.LastAlert.Handoff != nil && issue.LastAlert.Handoff.ButtonText != "" {
+		text = issue.LastAlert.Handoff.ButtonText
+	}
+
+	confirm := slack.NewConfirmationBlockObject(
+		slack.NewTextBlockObject("plain_text", "Hand off issue?", false, false),
+		newMrkdwnTextBlock(fmt.Sprintf("The issue will be moved to <#%s>. It cannot be moved back to this conversation, or on to another channel.", issue.LastAlert.HandoffChannelID)),
+		slack.NewTextBlockObject("plain_text", "Move", false, false),
+		slack.NewTextBlockObject("plain_text", "Cancel", false, false),
+	)
+
+	return slack.NewButtonBlockElement(controllers.HandoffAction, controllers.HandoffAction, slack.NewTextBlockObject("plain_text", text, false, false)).WithConfirm(confirm)
+}
+
 func getIssueOptionButtons(issue *models.Issue) []slack.BlockElement {
 	buttons := []slack.BlockElement{}
 
-	if !issue.IsResolved() {
+	// Handed off issues cannot be moved again.
+	if !issue.IsResolved() && !issue.IsHandedOff() {
 		actionID := fmt.Sprintf("%s_%s", controllers.OptionButtonActionIDPrefix, controllers.MoveIssueAction)
 		button := slack.NewButtonBlockElement(actionID, controllers.MoveIssueAction, slack.NewTextBlockObject("plain_text", "Move issue...", false, false))
 		buttons = append(buttons, button)

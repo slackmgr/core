@@ -28,6 +28,7 @@ import (
 	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/insights"
 	"github.com/slackmgr/core/internal"
+	"github.com/slackmgr/core/internal/models"
 	"github.com/slackmgr/types"
 	"golang.org/x/sync/errgroup"
 )
@@ -717,7 +718,7 @@ func (s *Server) writeErrorResponse(c *gin.Context, err error, statusCode int, r
 		alert := s.createClientErrorAlert(err, statusCode, debugFields, targetChannel)
 
 		// Logged with the request, so that a queue outage does not log a second error for each request.
-		if err := s.queueAlert(c.Request.Context(), alert); err != nil {
+		if err := s.queueAlert(c.Request.Context(), alert, ""); err != nil {
 			requestLogOf(c).errorReportError = err.Error()
 		}
 	}
@@ -815,13 +816,13 @@ func truncateErrorReportCode(v string, maxLen int) string {
 	return v
 }
 
-// queueAlert serializes the alert and sends it to the alert queue.
-// Any returned errors are considered retryable, as they typically indicate transient queuing issues.
-func (s *Server) queueAlert(ctx context.Context, alert *types.Alert) error {
+// queueAlert serializes the alert, with its handoff channel (empty if none, see handoffChannel), and sends it to the
+// alert queue. Any returned errors are considered retryable, as they typically indicate transient queuing issues.
+func (s *Server) queueAlert(ctx context.Context, alert *types.Alert, handoffChannelID string) error {
 	// Serialize the alert to JSON
 	// This really can't fail, but if it does, we log the error and return nil.
 	// Errors from this method are supposed to indicate retryable queuing errors, not fatal serialization errors.
-	body, err := json.Marshal(alert)
+	body, err := json.Marshal(&models.AlertQueueBody{Alert: *alert, HandoffChannelID: handoffChannelID})
 	if err != nil {
 		s.logger.Errorf("Failed to marshal alert: %s", err)
 		return nil
