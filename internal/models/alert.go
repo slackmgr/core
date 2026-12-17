@@ -23,6 +23,21 @@ type Alert struct {
 	// [types.Handoff]), as set by the API. Empty if the alert has no handoff.
 	HandoffChannelID string `json:"handoffChannelId,omitzero"`
 
+	// RouteChannelID is the channel of the routing rule that the route key of an alert in a direct message matches,
+	// i.e. the channel of the team that owns the alert, as set by the API. Unlike HandoffChannelID, it is set even
+	// if the handoff is disabled or not allowed. It is informational only. Empty if the alert was not routed to a
+	// recipient, has no route key, or matches no rule (or only a match-all rule). It is kept after a handoff.
+	RouteChannelID string `json:"routeChannelId,omitzero"`
+
+	// RecipientUserID is the Slack user ID of the recipient of an alert in a direct message, set by the manager.
+	// It is kept after the issue is handed off to a channel. Empty if the alert was never in a direct message, or
+	// the user could not be looked up.
+	RecipientUserID string `json:"recipientUserId,omitzero"`
+
+	// RecipientName is the real name of the recipient (see RecipientUserID), set by the manager. It is the Slack
+	// display name if the user has no real name, and empty if the name could not be looked up.
+	RecipientName string `json:"recipientName,omitzero"`
+
 	ack  func()
 	nack func()
 }
@@ -34,6 +49,9 @@ type AlertQueueBody struct {
 
 	// HandoffChannelID is the channel that the issue can be handed off to (see [Alert.HandoffChannelID]).
 	HandoffChannelID string `json:"handoffChannelId,omitzero"`
+
+	// RouteChannelID is the channel of the routing rule that the alert matches (see [Alert.RouteChannelID]).
+	RouteChannelID string `json:"routeChannelId,omitzero"`
 }
 
 // NewAlertFromQueueItem creates a new Alert instance from a FifoQueueItem.
@@ -52,6 +70,7 @@ func NewAlertFromQueueItem(queueItem *types.FifoQueueItem) (InFlightMessage, err
 	return &Alert{
 		Alert:            body.Alert,
 		HandoffChannelID: body.HandoffChannelID,
+		RouteChannelID:   body.RouteChannelID,
 		ack:              queueItem.Ack,
 		nack:             queueItem.Nack,
 	}, nil

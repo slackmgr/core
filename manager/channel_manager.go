@@ -116,6 +116,12 @@ type channelManager struct {
 	isDirectMessage    bool
 	directMessageKnown bool
 
+	// recipientUserID and recipientName are the last known recipient of a direct message channel (see
+	// currentRecipient), and recipientNextRefresh is when they should be looked up again.
+	recipientUserID      string
+	recipientName        string
+	recipientNextRefresh time.Time
+
 	slackClient     SlackClient
 	db              types.DB
 	webhookHandlers []WebhookHandler
@@ -485,6 +491,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 
 	alert.SetDefaultValues(c.managerSettings.GetSettings())
 	alert.SlackChannelName = slackChannelName
+	c.setRecipient(ctx, alert)
 
 	if err := alert.Validate(); err != nil {
 		// Non-retryable: the alert data is malformed and will never become valid.
@@ -856,6 +863,7 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 	var archivedWithButtons []*models.Issue
 
 	currentChannelName := c.currentSlackChannelName(ctx)
+	recipientUserID, recipientName := c.currentRecipient(ctx)
 
 	for _, issue := range issues {
 		if issue.IsReadyForArchiving() {
@@ -891,6 +899,9 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 		if currentChannelName != "" {
 			issue.LastAlert.SlackChannelName = currentChannelName
 		}
+
+		// Issues created before the recipient was stored get it here, and a changed name is updated.
+		applyRecipient(issue.LastAlert, recipientUserID, recipientName)
 
 		result := issue.ApplyEscalationRules()
 		escalationResults = append(escalationResults, result)

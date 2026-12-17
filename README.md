@@ -82,6 +82,7 @@ Issues in direct messages work like issues in channels, with these differences:
 - **No moves, except handoff:** issues cannot be moved into a direct message, and only a handoff (see below) moves them out of one. Alerts routed to a direct message with an escalation `moveToChannel` are rejected with HTTP 400, and the manager ignores such moves
 - **Metrics:** all direct messages share the `channel` label value `direct_message`
 - **Recipients that leave:** the direct message with a deactivated user is reported as archived, and alerts to it are rejected with HTTP 400
+- **Stored recipient:** the manager stores the Slack user ID and name (real name, else display name) of the recipient on the issue, looked up with `conversations.info` and `users.info` at most once per channel info cache TTL. Issues created before v0.43.0 get them in the next processing cycle. The API also stores the route channel: the channel that the route key and alert type map to (match-all rules skipped), even if the handoff is disabled or not allowed. Both are kept after a handoff, and exposed by insights (see [Insights](#insights)). Email addresses are never stored
 
 #### Handing off direct message issues
 
@@ -508,7 +509,9 @@ series, _ := svc.Series(ctx, insights.SeriesQuery{Filter: f, Bucket: time.Hour,
 state, _ := svc.CurrentState(ctx, insights.CurrentStateQuery{ChannelIDs: channels, Clients: clients})
 ```
 
-`Filter.Clients` and `CurrentStateQuery.Clients` select by effective client (exact match). Each open issue in `CurrentState` carries its `Client` (effective client) and `Username`. `OpenIssuesSeries` and `AlertingIssuesSeries` are based on channel snapshots, which have no client, so they reject a filter with clients; use `CurrentState` for open issues per client.
+`Filter.Clients` and `CurrentStateQuery.Clients` select by effective client (exact match). Each open issue in `CurrentState` carries its `Client` (effective client) and `Username`.
+
+Issues routed to single users (see [Alert Routing to Single Users](#alert-routing-to-single-users)) are in direct messages, which have no channel name. `OpenIssue` and `ChannelState` have `IsDirectMessage` (from the channel ID, so also set for older issues), and the recipient's `RecipientUserID` and `RecipientName` (empty until the manager has looked them up), so that a consumer can show "Direct message to <name>" without a Slack token. `OpenIssue` also has `RouteChannelID` (the channel of the team that owns the issue, by the routing rules), `HandoffChannelID`, and `HandedOff`. A handed off issue keeps its recipient and route channel, but is no longer a direct message. In insights events, the `channel` dimension of a direct message is one recipient. Channel snapshots (`channel.stats`) of a direct message carry the recipient as actor (`ActorID`, `ActorName`), and its name as `Detail`. `ChannelLabels` returns the latest name of each channel with snapshots in a time range, and the recipient of each direct message, so that past activity can be labelled too, also for channels and direct messages without open issues. `OpenIssuesSeries` and `AlertingIssuesSeries` are based on channel snapshots, which have no client, so they reject a filter with clients; use `CurrentState` for open issues per client.
 
 | Method | Answers |
 |---|---|
@@ -517,6 +520,7 @@ state, _ := svc.CurrentState(ctx, insights.CurrentStateQuery{ChannelIDs: channel
 | `OpenIssuesSeries` | Open issues (alerting and resolved) over time per channel, from channel snapshots |
 | `AlertingIssuesSeries` | Alerting issues (open, neither resolved nor info) over time per channel, from channel snapshots |
 | `Breakdown` | Top-N values of a dimension, e.g. noisiest clients, route keys, hosts or correlation IDs, most active users |
+| `ChannelLabels` | Latest name of each channel with activity in a time range, and the recipient of each direct message, from channel snapshots |
 | `CurrentState` | Open issues (excluding fire-and-forget notifications) by channel and severity, resolved-but-not-archived, muted, investigated, escalated, moved, stale; oldest, stale and noisiest issues |
 | `Lifecycle` | Time to resolve, time to first investigation, open time, alerts and reopens per issue (avg, p50, p90, p99, max); resolution mix |
 | `Flapping` | Issues reopened most often |

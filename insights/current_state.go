@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/slackmgr/core/internal/models"
@@ -77,6 +78,35 @@ type OpenIssue struct {
 
 	// SlackPostID is the timestamp of the current Slack post, empty if none (e.g. a delayed notification).
 	SlackPostID string `json:"slackPostId,omitempty"`
+
+	// IsDirectMessage is true if the issue is in a direct message between the bot and a user, i.e. its last alert
+	// was routed to a single user (see [types.Alert.RecipientKey]), and the issue was not handed off. It is derived
+	// from the channel ID, so it is also set for issues stored before the recipient fields were added.
+	IsDirectMessage bool `json:"isDirectMessage"`
+
+	// HandedOff is true if the issue was handed off from a direct message to a channel (see [types.Handoff]).
+	HandedOff bool `json:"handedOff"`
+
+	// RecipientUserID and RecipientName are the Slack user ID and name (real name, else display name) of the user
+	// that the issue was routed to, if it is (or was, before a handoff) in a direct message. They are empty for
+	// other issues, and briefly for direct message issues stored before they were added (or if the Slack lookup
+	// failed). The name is the latest known, and may be empty when the user ID is set.
+	RecipientUserID string `json:"recipientUserId,omitempty"`
+	RecipientName   string `json:"recipientName,omitempty"`
+
+	// RouteChannelID is the channel of the routing rule that the route key of an issue in a direct message (or
+	// handed off from one) matches, i.e. the channel of the team that owns the issue. Empty for other issues, and
+	// if the route key matches no rule, or only a match-all rule.
+	RouteChannelID string `json:"routeChannelId,omitempty"`
+
+	// HandoffChannelID is the channel that an issue in a direct message can be handed off to (see [types.Handoff]).
+	// It is the route channel, unless the handoff is disabled or not allowed for the sender. Empty for other issues.
+	HandoffChannelID string `json:"handoffChannelId,omitempty"`
+}
+
+// IsDirectMessageChannel returns true if the Slack channel ID is a direct message (the ID starts with "D").
+func IsDirectMessageChannel(channelID string) bool {
+	return strings.HasPrefix(channelID, "D")
 }
 
 // StateCounts counts open issues by state.
@@ -104,6 +134,12 @@ type ChannelState struct {
 
 	ChannelID   string `json:"channelId"`
 	ChannelName string `json:"channelName"`
+
+	// IsDirectMessage is true if the channel is a direct message between the bot and a user, which has no name.
+	// RecipientUserID and RecipientName are then the user, as in [OpenIssue] (and may be empty).
+	IsDirectMessage bool   `json:"isDirectMessage"`
+	RecipientUserID string `json:"recipientUserId,omitempty"`
+	RecipientName   string `json:"recipientName,omitempty"`
 }
 
 // CurrentState is a snapshot of all open issues.
@@ -254,6 +290,13 @@ func decodeOpenIssue(body json.RawMessage, now time.Time) (*OpenIssue, error) {
 		Moved:         issue.IsMoved,
 		Terminated:    issue.IsEmojiTerminated,
 		SlackPostID:   issue.SlackPostID,
+
+		IsDirectMessage:  IsDirectMessageChannel(alert.SlackChannelID),
+		HandedOff:        issue.IsHandedOff(),
+		RecipientUserID:  alert.RecipientUserID,
+		RecipientName:    alert.RecipientName,
+		RouteChannelID:   alert.RouteChannelID,
+		HandoffChannelID: alert.HandoffChannelID,
 	}
 
 	if issue.IsEmojiInvestigated {
@@ -286,8 +329,25 @@ func buildCurrentState(issues []OpenIssue, q CurrentStateQuery, now time.Time) *
 	for _, issue := range issues {
 		ch, ok := channels[issue.ChannelID]
 		if !ok {
-			ch = &ChannelState{ChannelID: issue.ChannelID, StateCounts: StateCounts{BySeverity: map[types.AlertSeverity]int{}}}
+			ch = &ChannelState{
+				ChannelID:       issue.ChannelID,
+				IsDirectMessage: IsDirectMessageChannel(issue.ChannelID),
+				StateCounts:     StateCounts{BySeverity: map[types.AlertSeverity]int{}},
+			}
 			channels[issue.ChannelID] = ch
+		}
+
+		// Issues handed off to a channel keep their recipient, which is not the recipient of the channel.
+		if ch.IsDirectMessage && issue.RecipientUserID != "" {
+			if issue.RecipientUserID != ch.RecipientUserID {
+				ch.RecipientName = ""
+			}
+
+			ch.RecipientUserID = issue.RecipientUserID
+
+			if issue.RecipientName != "" {
+				ch.RecipientName = issue.RecipientName
+			}
 		}
 
 		// Use the most recently updated channel name, since channels may be renamed.

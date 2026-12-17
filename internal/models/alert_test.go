@@ -49,6 +49,7 @@ func TestNewAlertFromQueueItem(t *testing.T) {
 		body := AlertQueueBody{
 			Alert:            types.Alert{SlackChannelID: "D12345", RouteKey: "team-a", Handoff: &types.Handoff{ButtonText: "Escalate"}},
 			HandoffChannelID: "C12345",
+			RouteChannelID:   "C67890",
 		}
 
 		jsonBody, err := json.Marshal(&body)
@@ -61,6 +62,7 @@ func TestNewAlertFromQueueItem(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "D12345", alert.SlackChannelID)
 		assert.Equal(t, "C12345", alert.HandoffChannelID)
+		assert.Equal(t, "C67890", alert.RouteChannelID)
 		require.NotNil(t, alert.Handoff)
 		assert.Equal(t, "Escalate", alert.Handoff.ButtonText)
 	})
@@ -74,6 +76,7 @@ func TestNewAlertFromQueueItem(t *testing.T) {
 		alert, ok := msg.(*Alert)
 		require.True(t, ok)
 		assert.Empty(t, alert.HandoffChannelID)
+		assert.Empty(t, alert.RouteChannelID)
 	})
 
 	t.Run("creates alert from valid JSON", func(t *testing.T) {

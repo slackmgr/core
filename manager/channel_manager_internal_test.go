@@ -30,6 +30,12 @@ type stubSlackClient struct {
 	directMessageErr     error
 	directMessageLookups atomic.Int32
 
+	// recipients maps direct message channels to their recipient. recipientErr, if set, is returned by
+	// DirectMessageRecipient, with the user ID but no name. recipientLookups counts the DirectMessageRecipient calls.
+	recipients       map[string]stubRecipient
+	recipientErr     error
+	recipientLookups atomic.Int32
+
 	// webhookOutcomes receives all webhook outcomes, if non-nil.
 	webhookOutcomes chan *models.WebhookOutcome
 
@@ -94,6 +100,27 @@ func (s *stubSlackClient) IsDirectMessage(_ context.Context, channelID string) (
 	}
 
 	return s.directMessages[channelID], nil
+}
+
+// stubRecipient is the recipient of a direct message in stubSlackClient.
+type stubRecipient struct {
+	userID string
+	name   string
+}
+
+func (s *stubSlackClient) DirectMessageRecipient(_ context.Context, channelID string) (string, string, error) {
+	s.recipientLookups.Add(1)
+
+	s.mu.Lock()
+	r := s.recipients[channelID]
+	err := s.recipientErr
+	s.mu.Unlock()
+
+	if err != nil {
+		return r.userID, "", err
+	}
+
+	return r.userID, r.name, nil
 }
 
 func (s *stubSlackClient) Update(_ context.Context, _ string, _ []*models.Issue) error { return nil }

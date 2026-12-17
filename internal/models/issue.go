@@ -255,6 +255,17 @@ func (issue *Issue) AddAlertWithReason(alert *Alert, logger types.Logger) (bool,
 		alert.Severity = issue.LastAlert.Severity
 	}
 
+	// Keep the recipient of an issue that was handed off from a direct message: alerts in a channel have none.
+	if alert.RecipientUserID == "" {
+		alert.RecipientUserID = issue.LastAlert.RecipientUserID
+		alert.RecipientName = issue.LastAlert.RecipientName
+	}
+
+	// Alerts sent straight to the channel of a handed off issue have no route channel either.
+	if alert.RouteChannelID == "" && issue.IsHandedOff() {
+		alert.RouteChannelID = issue.LastAlert.RouteChannelID
+	}
+
 	issue.LastAlert = alert
 	issue.LastAlertReceived = nowFunc().UTC()
 	issue.AlertCount++

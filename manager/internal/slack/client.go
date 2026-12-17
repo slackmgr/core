@@ -727,6 +727,39 @@ func (c *Client) IsDirectMessage(ctx context.Context, channelID string) (bool, e
 	return user != "", err
 }
 
+// DirectMessageRecipient returns the ID and the name of the user that the bot has the given direct message with (see
+// [Client.DirectMessageUser]). The name is the real name of the user, else the display name, else the username. The
+// user ID is empty if the channel is not a direct message. If the user info lookup fails, the user ID is returned
+// with an empty name and the error. User info is cached by the Slack API client.
+func (c *Client) DirectMessageRecipient(ctx context.Context, channelID string) (string, string, error) {
+	userID, err := c.DirectMessageUser(ctx, channelID)
+	if err != nil || userID == "" {
+		return "", "", err
+	}
+
+	user, err := c.GetUserInfo(ctx, userID)
+	if err != nil {
+		return userID, "", err
+	}
+
+	return userID, userName(user), nil
+}
+
+// userName returns the real name of a Slack user, else the display name, else the username.
+func userName(user *slack.User) string {
+	if user == nil {
+		return ""
+	}
+
+	for _, name := range []string{user.RealName, user.Profile.RealName, user.Profile.DisplayName, user.Name} {
+		if name = strings.TrimSpace(name); name != "" {
+			return name
+		}
+	}
+
+	return ""
+}
+
 func (c *Client) GetUserInfo(ctx context.Context, userID string) (*slack.User, error) {
 	user, err := c.api.GetUserInfo(ctx, userID)
 	if err != nil {

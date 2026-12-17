@@ -435,7 +435,7 @@ func (s *Server) validateChannelInfo(channel string, channelInfo *ChannelInfo) e
 //  4. If the alert has a non-empty route key, use the mapping rules to find the channel ID.
 //  5. If the alert has neither a recipient key nor a route key, use the fallback mapping if it exists.
 //
-// It returns the alerts that were routed to a recipient, with their handoff channels (see handoffChannel). If no
+// It returns the alerts that were routed to a recipient, with their handoff and route channels (see recipientRoute). If no
 // channel ID can be determined for at least one of the alerts, an error is returned (see routingErrorStatus for its
 // status code).
 func (s *Server) setSlackChannelID(ctx context.Context, c *gin.Context, alerts ...*types.Alert) (recipientRouting, error) {
@@ -488,7 +488,7 @@ func (s *Server) setSlackChannelID(ctx context.Context, c *gin.Context, alerts .
 		}
 
 		if routed {
-			recipientRouted[alert] = s.handoffChannel(apiSettings, alert)
+			recipientRouted[alert] = s.newRecipientRoute(apiSettings, alert)
 			continue
 		}
 

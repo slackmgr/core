@@ -90,7 +90,9 @@ type channelStatsPrevRun struct {
 // instance runs first in the window.
 //
 // The event carries the last known Slack channel name (refreshed by processActiveIssues), or the channel ID if the
-// name was never resolved. No lookup is done here, since emit sites must not do I/O.
+// name was never resolved. For a direct message, which has no name, it carries the last known recipient (see
+// currentRecipient) as actor, and the recipient name instead of the channel name. No lookup is done here, since
+// emit sites must not do I/O.
 func (c *channelManager) recordChannelStats(now time.Time, prev channelStatsPrevRun, issues []*models.Issue) {
 	if !c.insights.Enabled() {
 		return
@@ -148,17 +150,12 @@ func (c *channelManager) recordChannelStats(now time.Time, prev channelStatsPrev
 		return
 	}
 
-	channelName := c.slackChannelName
-	if channelName == "" {
-		channelName = c.channelID
-	}
-
-	c.insights.Record(types.InsightsEvent{
+	e := types.InsightsEvent{
 		Time:      now,
 		Type:      types.InsightsEventChannelStats,
 		ChannelID: c.channelID,
 		Count:     open,
-		Detail:    channelName,
+		Detail:    c.slackChannelName,
 		Values: map[string]float64{
 			types.InsightsValueOpen:         float64(open),
 			types.InsightsValueAlerting:     float64(alerting),
@@ -167,5 +164,17 @@ func (c *channelManager) recordChannelStats(now time.Time, prev channelStatsPrev
 			types.InsightsValueInvestigated: float64(investigated),
 			types.InsightsValueEscalated:    float64(escalated),
 		},
-	})
+	}
+
+	if c.directMessageKnown && c.isDirectMessage {
+		e.ActorID = c.recipientUserID
+		e.ActorName = c.recipientName
+		e.Detail = c.recipientName
+	}
+
+	if e.Detail == "" {
+		e.Detail = c.channelID
+	}
+
+	c.insights.Record(e)
 }

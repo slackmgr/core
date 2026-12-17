@@ -37,9 +37,26 @@ const (
 	recipientResultTimeout   = "timeout"
 )
 
-// recipientRouting holds the alerts of a request that were routed to a recipient, with the channel that the issue of
-// each alert can be handed off to (see handoffChannel), or an empty string if none.
-type recipientRouting map[*types.Alert]string
+// recipientRoute holds the channels of an alert routed to a recipient, sent with the alert in the alert queue (see
+// [models.AlertQueueBody]).
+type recipientRoute struct {
+	// handoffChannelID is the channel that the issue can be handed off to (see handoffChannel). Empty if none.
+	handoffChannelID string
+
+	// routeChannelID is the channel of the routing rule that the alert matches (see routeChannel). Empty if none.
+	routeChannelID string
+}
+
+// recipientRouting holds the alerts of a request that were routed to a recipient, with their channels.
+type recipientRouting map[*types.Alert]recipientRoute
+
+// newRecipientRoute returns the channels of an alert routed to a recipient.
+func (s *Server) newRecipientRoute(apiSettings *config.APISettings, alert *types.Alert) recipientRoute {
+	return recipientRoute{
+		handoffChannelID: s.handoffChannel(apiSettings, alert),
+		routeChannelID:   s.routeChannel(apiSettings, alert),
+	}
+}
 
 // WithRecipientResolver enables routing of alerts to single Slack users, as direct messages. The resolver is
 // called for each alert with a recipientKey and no slackChannelId, and decides which user the key means, and
@@ -134,11 +151,22 @@ func (s *Server) routeToRecipient(ctx context.Context, principal *types.Principa
 }
 
 // handoffChannel returns the channel that the issue of an alert routed to a recipient can be handed off to (see
-// [types.Handoff]): the channel of the routing rule that its route key and alert type match, as if the alert had no
-// recipient key. Match-all rules are skipped, since they are catch-alls rather than the channel of a team. It returns
-// an empty string if the alert has no route key, the handoff is disabled, or no rule matches.
+// [types.Handoff]): the route channel of the alert (see routeChannel). It returns an empty string if the handoff is
+// disabled, or the alert has no route channel.
 func (s *Server) handoffChannel(apiSettings *config.APISettings, alert *types.Alert) string {
-	if alert.RouteKey == "" || alert.Handoff.IsDisabled() {
+	if alert.Handoff.IsDisabled() {
+		return ""
+	}
+
+	return s.routeChannel(apiSettings, alert)
+}
+
+// routeChannel returns the channel of the routing rule that the route key and alert type of an alert routed to a
+// recipient match, as if the alert had no recipient key, i.e. the channel of the team that owns the alert. Match-all
+// rules are skipped, since they are catch-alls rather than the channel of a team. It returns an empty string if the
+// alert has no route key, or no rule matches.
+func (s *Server) routeChannel(apiSettings *config.APISettings, alert *types.Alert) string {
+	if alert.RouteKey == "" {
 		return ""
 	}
 

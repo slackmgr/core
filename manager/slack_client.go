@@ -22,6 +22,11 @@ type SlackClient interface {
 	// routed to a single user. Issues in direct messages cannot be moved, except by a handoff (see [github.com/slackmgr/types.Handoff]).
 	IsDirectMessage(ctx context.Context, channelID string) (bool, error)
 
+	// DirectMessageRecipient returns the Slack user ID and the name (real name, else display name) of the user
+	// that the bot has the given direct message with. The user ID is empty if the channel is not a direct message.
+	// If the name lookup fails, the user ID is returned with an empty name and the error.
+	DirectMessageRecipient(ctx context.Context, channelID string) (userID, name string, err error)
+
 	// Update rebuilds and posts the consolidated issue summary message for all open
 	// issues in the given channel.
 	Update(ctx context.Context, channelID string, allChannelIssues []*models.Issue) error

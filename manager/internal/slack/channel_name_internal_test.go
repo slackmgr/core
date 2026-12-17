@@ -128,3 +128,78 @@ func TestClient_DirectMessageUser(t *testing.T) {
 		})
 	}
 }
+
+// recipientSlackAPI is a [slackAPI] that returns a configured channel info and user info result.
+type recipientSlackAPI struct {
+	channelInfoSlackAPI
+
+	user    *slackapi.User
+	userErr error
+}
+
+func (r *recipientSlackAPI) GetUserInfo(_ context.Context, _ string) (*slackapi.User, error) {
+	return r.user, r.userErr
+}
+
+func TestClient_DirectMessageRecipient(t *testing.T) {
+	t.Parallel()
+
+	im := &slackapi.Channel{GroupConversation: slackapi.GroupConversation{Conversation: slackapi.Conversation{IsIM: true, User: "U1"}}}
+	channel := &slackapi.Channel{GroupConversation: slackapi.GroupConversation{Name: "alerts"}}
+
+	tests := []struct {
+		name     string
+		api      *recipientSlackAPI
+		wantUser string
+		wantName string
+		wantErr  bool
+	}{
+		{name: "direct message", api: &recipientSlackAPI{channelInfoSlackAPI: channelInfoSlackAPI{channel: im}, user: &slackapi.User{RealName: "Ada Lovelace"}}, wantUser: "U1", wantName: "Ada Lovelace"},
+		{name: "channel", api: &recipientSlackAPI{channelInfoSlackAPI: channelInfoSlackAPI{channel: channel}}},
+		{name: "channel info error", api: &recipientSlackAPI{channelInfoSlackAPI: channelInfoSlackAPI{err: errors.New("invalid_auth")}}, wantErr: true},
+		{name: "user info error", api: &recipientSlackAPI{channelInfoSlackAPI: channelInfoSlackAPI{channel: im}, userErr: errors.New("user_not_found")}, wantUser: "U1", wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &Client{api: tc.api, logger: &types.NoopLogger{}}
+
+			userID, name, err := c.DirectMessageRecipient(context.Background(), "D1")
+
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tc.wantUser, userID)
+			assert.Equal(t, tc.wantName, name)
+		})
+	}
+}
+
+func TestUserName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		user *slackapi.User
+		want string
+	}{
+		{name: "nil", user: nil, want: ""},
+		{name: "real name", user: &slackapi.User{RealName: " Ada Lovelace ", Name: "ada"}, want: "Ada Lovelace"},
+		{name: "profile real name", user: &slackapi.User{Profile: slackapi.UserProfile{RealName: "Ada Lovelace", DisplayName: "Ada"}}, want: "Ada Lovelace"},
+		{name: "display name", user: &slackapi.User{Profile: slackapi.UserProfile{DisplayName: "Ada"}, Name: "ada"}, want: "Ada"},
+		{name: "username", user: &slackapi.User{Name: "ada"}, want: "ada"},
+		{name: "no name", user: &slackapi.User{}, want: ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, userName(tc.user))
+		})
+	}
+}

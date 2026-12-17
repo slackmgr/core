@@ -290,13 +290,14 @@ func TestServer_RecipientRouting_HandoffChannel(t *testing.T) {
 		body          string
 		wantChannel   string
 		wantHandoff   string
+		wantRoute     string
 	}{
-		{name: "route key maps to the handoff channel", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"allowed-key"}`, wantChannel: recipientDMChannel, wantHandoff: allowedChannel},
-		{name: "route key is case-insensitive", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":" Allowed-Key "}`, wantChannel: recipientDMChannel, wantHandoff: allowedChannel},
-		{name: "forbidden handoff channel is dropped, alert accepted", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"forbidden-key"}`, wantChannel: recipientDMChannel},
-		{name: "unrestricted principal may hand off to any channel", authorization: bearer(testKeyUnrestricted), body: `{"header":"h","recipientKey":"user","routeKey":"forbidden-key"}`, wantChannel: recipientDMChannel, wantHandoff: forbiddenChannel},
-		{name: "handoff disabled", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"allowed-key","handoff":{"disabled":true}}`, wantChannel: recipientDMChannel},
-		{name: "handoff button text only", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"allowed-key","handoff":{"buttonText":"Escalate"}}`, wantChannel: recipientDMChannel, wantHandoff: allowedChannel},
+		{name: "route key maps to the handoff channel", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"allowed-key"}`, wantChannel: recipientDMChannel, wantHandoff: allowedChannel, wantRoute: allowedChannel},
+		{name: "route key is case-insensitive", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":" Allowed-Key "}`, wantChannel: recipientDMChannel, wantHandoff: allowedChannel, wantRoute: allowedChannel},
+		{name: "forbidden handoff channel is dropped, alert accepted", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"forbidden-key"}`, wantChannel: recipientDMChannel, wantRoute: forbiddenChannel},
+		{name: "unrestricted principal may hand off to any channel", authorization: bearer(testKeyUnrestricted), body: `{"header":"h","recipientKey":"user","routeKey":"forbidden-key"}`, wantChannel: recipientDMChannel, wantHandoff: forbiddenChannel, wantRoute: forbiddenChannel},
+		{name: "handoff disabled", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"allowed-key","handoff":{"disabled":true}}`, wantChannel: recipientDMChannel, wantRoute: allowedChannel},
+		{name: "handoff button text only", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"allowed-key","handoff":{"buttonText":"Escalate"}}`, wantChannel: recipientDMChannel, wantHandoff: allowedChannel, wantRoute: allowedChannel},
 		{name: "no route key", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user"}`, wantChannel: recipientDMChannel},
 		{name: "unknown route key", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"user","routeKey":"unknown-key"}`, wantChannel: recipientDMChannel},
 		{name: "fallback to route key has no handoff", authorization: bearer(testKeyRestricted), body: `{"header":"h","recipientKey":"nobody","routeKey":"allowed-key"}`, wantChannel: allowedChannel},
@@ -316,6 +317,7 @@ func TestServer_RecipientRouting_HandoffChannel(t *testing.T) {
 			require.Len(t, queued, 1)
 			assert.Equal(t, tt.wantChannel, queued[0].SlackChannelID)
 			assert.Equal(t, []string{tt.wantHandoff}, ts.queuedHandoffChannels())
+			assert.Equal(t, []string{tt.wantRoute}, ts.queuedRouteChannels())
 		})
 	}
 }
@@ -330,6 +332,7 @@ func TestServer_RecipientRouting_HandoffChannel_QueuedAlert(t *testing.T) {
 	require.Len(t, ts.queuedAlerts(), 1)
 	assert.Equal(t, recipientDMChannel, ts.queuedAlerts()[0].SlackChannelID)
 	assert.Equal(t, []string{forbiddenChannel}, ts.queuedHandoffChannels())
+	assert.Equal(t, []string{forbiddenChannel}, ts.queuedRouteChannels())
 }
 
 func TestServer_HandoffChannel(t *testing.T) {
@@ -367,6 +370,18 @@ func TestServer_HandoffChannel(t *testing.T) {
 			assert.Equal(t, tt.want, server.handoffChannel(settings, tt.alert))
 		})
 	}
+
+	t.Run("route channel ignores a disabled handoff", func(t *testing.T) {
+		t.Parallel()
+
+		alert := &types.Alert{RouteKey: "team-a", Handoff: &types.Handoff{Disabled: true}}
+		assert.Equal(t, recipientRoute{routeChannelID: "C0000000001"}, server.newRecipientRoute(settings, alert))
+	})
+
+	t.Run("route channel skips match-all rules", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, server.routeChannel(settings, &types.Alert{RouteKey: "team-c"}))
+	})
 }
 
 func TestServer_RecipientRouting_HandoffChannel_AuthorizerFails(t *testing.T) {

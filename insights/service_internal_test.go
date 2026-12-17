@@ -762,6 +762,105 @@ func TestService_CurrentState_Clients(t *testing.T) {
 	assert.Equal(t, int32(3), reader.loads.Load())
 }
 
+func TestService_CurrentState_DirectMessages(t *testing.T) {
+	t.Parallel()
+
+	now := testFrom.Add(time.Hour)
+
+	dm := func(id string, mutate func(i *models.Issue)) json.RawMessage {
+		return issueJSON(t, func(i *models.Issue) {
+			i.ID = id
+			i.CorrelationID = id
+			i.LastAlert.SlackChannelID = "D1"
+			i.LastAlert.SlackChannelName = ""
+			i.LastAlert.RouteChannelID = "C9"
+			i.LastAlert.HandoffChannelID = "C9"
+
+			if mutate != nil {
+				mutate(i)
+			}
+		})
+	}
+
+	reader := &fakeReader{issues: map[string]json.RawMessage{
+		"dm": dm("dm", func(i *models.Issue) {
+			i.LastAlert.RecipientUserID = "U1"
+			i.LastAlert.RecipientName = "Ada Lovelace"
+		}),
+		// Stored before the recipient fields were added: still a direct message.
+		"dm-legacy": dm("dm-legacy", func(i *models.Issue) {
+			i.LastAlert.RouteChannelID = ""
+			i.LastAlert.HandoffChannelID = ""
+		}),
+		"handed-off": dm("handed-off", func(i *models.Issue) {
+			i.LastAlert.SlackChannelID = "C9"
+			i.LastAlert.SlackChannelName = "team"
+			i.LastAlert.RecipientUserID = "U2"
+			i.LastAlert.RecipientName = "Grace Hopper"
+			i.IsMoved = true
+			i.MoveReason = models.MoveIssueReasonHandoff
+		}),
+		"channel": issueJSON(t, func(i *models.Issue) {
+			i.ID = "channel"
+			i.LastAlert.SlackChannelID = "C9"
+			i.LastAlert.SlackChannelName = "team"
+		}),
+	}}
+
+	s := New(reader, WithClock(func() time.Time { return now }), WithCurrentStateCacheTTL(time.Minute))
+
+	state, err := s.CurrentState(context.Background(), CurrentStateQuery{IncludeIssues: true})
+	require.NoError(t, err)
+
+	issues := map[string]OpenIssue{}
+	for _, i := range state.Issues {
+		issues[i.ID] = i
+	}
+
+	assert.True(t, issues["dm"].IsDirectMessage)
+	assert.False(t, issues["dm"].HandedOff)
+	assert.Equal(t, "U1", issues["dm"].RecipientUserID)
+	assert.Equal(t, "Ada Lovelace", issues["dm"].RecipientName)
+	assert.Equal(t, "C9", issues["dm"].RouteChannelID)
+	assert.Equal(t, "C9", issues["dm"].HandoffChannelID)
+
+	assert.True(t, issues["dm-legacy"].IsDirectMessage)
+	assert.Empty(t, issues["dm-legacy"].RecipientUserID)
+
+	assert.False(t, issues["handed-off"].IsDirectMessage)
+	assert.True(t, issues["handed-off"].HandedOff)
+	assert.Equal(t, "U2", issues["handed-off"].RecipientUserID, "the recipient is kept after the handoff")
+	assert.Equal(t, "C9", issues["handed-off"].RouteChannelID)
+
+	assert.False(t, issues["channel"].IsDirectMessage)
+	assert.Empty(t, issues["channel"].RecipientUserID)
+	assert.Empty(t, issues["channel"].RouteChannelID)
+
+	channels := map[string]ChannelState{}
+	for _, ch := range state.Channels {
+		channels[ch.ChannelID] = ch
+	}
+
+	require.Len(t, channels, 2)
+	assert.True(t, channels["D1"].IsDirectMessage)
+	assert.Equal(t, "U1", channels["D1"].RecipientUserID, "a legacy issue does not blank the recipient")
+	assert.Equal(t, "Ada Lovelace", channels["D1"].RecipientName)
+	assert.Equal(t, 2, channels["D1"].Open)
+
+	assert.False(t, channels["C9"].IsDirectMessage)
+	assert.Empty(t, channels["C9"].RecipientUserID, "a handed off issue does not label the channel")
+	assert.Equal(t, "team", channels["C9"].ChannelName)
+}
+
+func TestIsDirectMessageChannel(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, IsDirectMessageChannel("D0123456789"))
+	assert.False(t, IsDirectMessageChannel("C0123456789"))
+	assert.False(t, IsDirectMessageChannel("G0123456789"))
+	assert.False(t, IsDirectMessageChannel(""))
+}
+
 func TestCurrentStateCacheKey(t *testing.T) {
 	t.Parallel()
 

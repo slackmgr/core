@@ -2600,7 +2600,7 @@ func TestServer_QueueAlert(t *testing.T) {
 			Header:         "Test",
 		}
 
-		err := server.queueAlert(context.Background(), alert, "")
+		err := server.queueAlert(context.Background(), alert, recipientRoute{})
 
 		require.NoError(t, err)
 		queue.AssertCalled(t, "Send", mock.Anything, "C123", mock.Anything, mock.Anything)
@@ -2617,7 +2617,7 @@ func TestServer_QueueAlert(t *testing.T) {
 			Header:         "Test",
 		}
 
-		err := server.queueAlert(context.Background(), alert, "")
+		err := server.queueAlert(context.Background(), alert, recipientRoute{})
 
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "queue")

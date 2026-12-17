@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Recipient of issues in direct messages: read-only consumers of insights can now tell that an issue is in a direct message, who the recipient is, and which team owns it, without a Slack token
+  - Manager: the recipient's Slack user ID and name (real name, else display name) are stored on the issue (`recipientUserId` and `recipientName` of the last alert), looked up with `conversations.info` and `users.info` at most once per channel info cache TTL. Existing open issues in direct messages get them in the next processing cycle. They are kept after a handoff. Email addresses are never stored
+  - API: alerts routed to a recipient are queued with the route channel (new `routeChannelId` field in the alert queue body, set only by the API): the channel of the routing rule that the route key and alert type match (match-all rules skipped). Unlike the handoff channel, it is set even if the handoff is disabled or not allowed. It is informational only, and not authorized
+  - Insights: `OpenIssue` has `IsDirectMessage`, `HandedOff`, `RecipientUserID`, `RecipientName`, `RouteChannelID` and `HandoffChannelID`, and `ChannelState` has `IsDirectMessage`, `RecipientUserID` and `RecipientName`. `IsDirectMessage` is derived from the channel ID, so it is also set for older issues. New function `insights.IsDirectMessageChannel`
+  - Manager: channel snapshots (`channel.stats` insights events) of direct messages carry the recipient as actor (`ActorID`, `ActorName`), and the recipient name as `Detail` (instead of the channel ID)
+  - Insights: new `Service.ChannelLabels`, which returns the latest name of each channel with snapshots in a time range, and the recipient of each direct message, so that past activity can be labelled, also for channels and direct messages that no longer have open issues
+
 ## [0.42.1] - 2026-12-16
 
 ### Fixed

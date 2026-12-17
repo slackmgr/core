@@ -37,6 +37,7 @@ type channelAuthTestServer struct {
 	mu       sync.Mutex
 	queued   []*types.Alert
 	handoffs []string // handoff channels of the queued alerts, by index
+	routes   []string // route channels of the queued alerts, by index
 }
 
 func newChannelAuthTestServer(t *testing.T, defaultAccess string) *channelAuthTestServer {
@@ -85,6 +86,7 @@ func newChannelAuthTestServer(t *testing.T, defaultAccess string) *channelAuthTe
 		ts.mu.Lock()
 		ts.queued = append(ts.queued, &body.Alert)
 		ts.handoffs = append(ts.handoffs, body.HandoffChannelID)
+		ts.routes = append(ts.routes, body.RouteChannelID)
 		ts.mu.Unlock()
 	}).Return(nil)
 
@@ -115,6 +117,13 @@ func (ts *channelAuthTestServer) queuedAlerts() []*types.Alert {
 	defer ts.mu.Unlock()
 
 	return ts.queued
+}
+
+func (ts *channelAuthTestServer) queuedRouteChannels() []string {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+
+	return ts.routes
 }
 
 func (ts *channelAuthTestServer) queuedHandoffChannels() []string {

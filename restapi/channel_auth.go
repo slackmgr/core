@@ -40,7 +40,7 @@ func (s *Server) effectiveChannelAuthorizer(settings *config.APISettings) types.
 // disabled, or anonymous in permissive mode) are not restricted. The channel of alerts routed to a recipient
 // (recipientRouted) is not checked: the recipient resolver has already authorized the principal. Their handoff
 // channels are checked instead, and dropped from recipientRouted if not allowed: the alert is still accepted, but
-// its issue cannot be handed off.
+// its issue cannot be handed off. Their route channels are informational only, and are not checked.
 //
 // The channels are validated first (see validateAlertChannels), so that the authorizer only gets well-formed
 // channel IDs, and error messages never echo raw input.
@@ -74,11 +74,13 @@ func (s *Server) authorizeAlertChannels(c *gin.Context, alerts []*types.Alert, r
 	}
 
 	for _, alert := range alerts {
-		if handoffChannelID, ok := recipientRouted[alert]; ok {
-			if handoffChannelID != "" {
-				if err := authorize(handoffChannelID); err != nil {
-					s.dropHandoffChannel(c, principal, handoffChannelID, err)
-					recipientRouted[alert] = ""
+		if route, ok := recipientRouted[alert]; ok {
+			// The route channel is informational only (the issue is never posted there), and is not authorized.
+			if route.handoffChannelID != "" {
+				if err := authorize(route.handoffChannelID); err != nil {
+					s.dropHandoffChannel(c, principal, route.handoffChannelID, err)
+					route.handoffChannelID = ""
+					recipientRouted[alert] = route
 				}
 			}
 

@@ -232,6 +232,57 @@ func TestIssue_IsFireAndForget(t *testing.T) {
 	}
 }
 
+func TestIssue_AddAlert_Recipient(t *testing.T) {
+	t.Parallel()
+
+	newIssue := func() *Issue {
+		alert := createTestAlert()
+		alert.Timestamp = time.Now().UTC().Add(-time.Minute)
+		alert.RecipientUserID = "U1"
+		alert.RecipientName = "Ada"
+
+		return NewIssue(alert, &mockLogger{})
+	}
+
+	t.Run("alert without recipient keeps the recipient of the issue", func(t *testing.T) {
+		t.Parallel()
+
+		issue := newIssue()
+		require.True(t, issue.AddAlert(createTestAlert(), &mockLogger{}))
+
+		assert.Equal(t, "U1", issue.LastAlert.RecipientUserID)
+		assert.Equal(t, "Ada", issue.LastAlert.RecipientName)
+	})
+
+	t.Run("route channel is kept only for handed off issues", func(t *testing.T) {
+		t.Parallel()
+
+		issue := newIssue()
+		issue.LastAlert.RouteChannelID = "C9"
+		require.True(t, issue.AddAlert(createTestAlert(), &mockLogger{}))
+		assert.Empty(t, issue.LastAlert.RouteChannelID)
+
+		issue = newIssue()
+		issue.LastAlert.RouteChannelID = "C9"
+		issue.IsMoved = true
+		issue.MoveReason = MoveIssueReasonHandoff
+		require.True(t, issue.AddAlert(createTestAlert(), &mockLogger{}))
+		assert.Equal(t, "C9", issue.LastAlert.RouteChannelID)
+	})
+
+	t.Run("alert with recipient replaces it", func(t *testing.T) {
+		t.Parallel()
+
+		issue := newIssue()
+		alert := createTestAlert()
+		alert.RecipientUserID = "U1"
+		alert.RecipientName = "Ada King"
+		require.True(t, issue.AddAlert(alert, &mockLogger{}))
+
+		assert.Equal(t, "Ada King", issue.LastAlert.RecipientName)
+	})
+}
+
 func TestIssue_AddAlert(t *testing.T) {
 	logger := &mockLogger{}
 
