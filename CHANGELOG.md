@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-17
+
 ### Added
 - Recipient of issues in direct messages: read-only consumers of insights can now tell that an issue is in a direct message, who the recipient is, and which team owns it, without a Slack token
   - Manager: the recipient's Slack user ID and name (real name, else display name) are stored on the issue (`recipientUserId` and `recipientName` of the last alert), looked up with `conversations.info` and `users.info` at most once per channel info cache TTL. Existing open issues in direct messages get them in the next processing cycle. They are kept after a handoff. Email addresses are never stored
@@ -14,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Insights: `OpenIssue` has `IsDirectMessage`, `HandedOff`, `RecipientUserID`, `RecipientName`, `RouteChannelID` and `HandoffChannelID`, and `ChannelState` has `IsDirectMessage`, `RecipientUserID` and `RecipientName`. `IsDirectMessage` is derived from the channel ID, so it is also set for older issues. New function `insights.IsDirectMessageChannel`
   - Manager: channel snapshots (`channel.stats` insights events) of direct messages carry the recipient as actor (`ActorID`, `ActorName`), and the recipient name as `Detail` (instead of the channel ID)
   - Insights: new `Service.ChannelLabels`, which returns the latest name of each channel with snapshots in a time range, and the recipient of each direct message, so that past activity can be labelled, also for channels and direct messages that no longer have open issues
+
+### Changed
+- Bump `github.com/slackmgr/types` to v0.22.1 (documents the recipient on `channel.stats` events of direct messages)
 
 ## [0.42.1] - 2026-12-16
 
@@ -888,7 +893,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.42.1...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/slackmgr/core/compare/v0.42.1...v0.43.0
 [0.42.1]: https://github.com/slackmgr/core/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/slackmgr/core/compare/v0.41.0...v0.42.0
 [0.41.0]: https://github.com/slackmgr/core/compare/v0.40.1...v0.41.0
