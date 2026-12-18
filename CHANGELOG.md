@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `AlertChannelSettings.AlwaysShowOptionButtons` (`alwaysShowOptionButtons`): always shows the issue option buttons (move issue, issue details) on issue posts in a single channel, like the global `ManagerSettings.AlwaysShowOptionButtons` does for all channels
+- `ManagerSettings.ShowOptionButtons(channelID)`
+
 ## [0.43.0] - 2026-12-17
 
 ### Added

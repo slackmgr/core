@@ -1060,7 +1060,7 @@ func (c *Client) getPostBlocks(issue *models.Issue, action models.SlackAction, m
 			blocks.add(postBlockSignificant, slack.NewContextBlock("", newMrkdwnTextBlock(text)))
 		}
 
-		if c.managerSettings.GetSettings().AlwaysShowOptionButtons || issue.IsEmojiButtonsActivated {
+		if c.managerSettings.GetSettings().ShowOptionButtons(issue.ChannelID()) || issue.IsEmojiButtonsActivated {
 			optionButtons := getIssueOptionButtons(issue)
 
 			if len(optionButtons) > 0 {

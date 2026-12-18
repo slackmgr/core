@@ -369,7 +369,8 @@ type ManagerSettings struct {
 	// AlwaysShowOptionButtons controls whether interactive action buttons are permanently
 	// visible on issue posts. When false (default), buttons are hidden until a user reacts
 	// with the ShowOptionButtonsEmoji, reducing visual clutter. When true, buttons are
-	// always visible for immediate access to actions.
+	// always visible for immediate access to actions. Can be enabled for single channels with
+	// [AlertChannelSettings.AlwaysShowOptionButtons].
 	AlwaysShowOptionButtons bool `json:"alwaysShowOptionButtons" mapstructure:"alwaysShowOptionButtons" yaml:"alwaysShowOptionButtons"`
 
 	// ShowIssueCorrelationIDInSlackPost controls whether the issue's correlation ID
@@ -439,7 +440,7 @@ type IssueReactionSettings struct {
 	MuteEmojis []string `json:"muteEmojis" mapstructure:"muteEmojis" yaml:"muteEmojis"`
 
 	// ShowOptionButtonsEmojis lists emojis that reveal the interactive action buttons
-	// on the issue post (when AlwaysShowOptionButtons is false). Provides quick access
+	// on the issue post (when they are not always shown, see [ManagerSettings.ShowOptionButtons]). Provides quick access
 	// to actions without memorizing emoji shortcuts. Available to all users.
 	// Default: [":information_source:"]
 	ShowOptionButtonsEmojis []string `json:"showOptionButtonsEmojis" mapstructure:"showOptionButtonsEmojis" yaml:"showOptionButtonsEmojis"`
@@ -555,6 +556,12 @@ type AlertChannelSettings struct {
 	// such as moving issues to this channel or using webhooks restricted to channel admins,
 	// still require admin permissions. Default: false.
 	AllMembersCanHandleIssues bool `json:"allMembersCanHandleIssues" mapstructure:"allMembersCanHandleIssues" yaml:"allMembersCanHandleIssues"`
+
+	// AlwaysShowOptionButtons makes the issue option buttons (such as move issue and issue details)
+	// permanently visible on issue posts in this channel, as [ManagerSettings.AlwaysShowOptionButtons]
+	// does for all channels. It can only enable the buttons: when the global setting is true, they are
+	// shown in every channel. Default: false.
+	AlwaysShowOptionButtons bool `json:"alwaysShowOptionButtons" mapstructure:"alwaysShowOptionButtons" yaml:"alwaysShowOptionButtons"`
 
 	adminUsers  map[string]struct{}
 	adminGroups map[string]struct{}
@@ -861,6 +868,25 @@ func (s *ManagerSettings) AllMembersCanHandleIssues(channelID string) bool {
 	a, ok := s.alertChannels[channelID]
 
 	return ok && a.AllMembersCanHandleIssues
+}
+
+// ShowOptionButtons reports whether the issue option buttons are permanently visible on issue
+// posts in the channel: when [ManagerSettings.AlwaysShowOptionButtons] or the channel's
+// [AlertChannelSettings.AlwaysShowOptionButtons] is set.
+//
+// Returns false if the settings have not been initialized.
+func (s *ManagerSettings) ShowOptionButtons(channelID string) bool {
+	if !s.initialized {
+		return false
+	}
+
+	if s.AlwaysShowOptionButtons {
+		return true
+	}
+
+	a, ok := s.alertChannels[channelID]
+
+	return ok && a.AlwaysShowOptionButtons
 }
 
 // OrderIssuesBySeverity reports whether automatic severity-based issue ordering should

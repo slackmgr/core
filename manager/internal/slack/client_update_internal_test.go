@@ -2,9 +2,11 @@ package slack
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -564,6 +566,61 @@ func TestGetMessageOptionsBlocks_DisablesUnfurl(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "false", values.Get("unfurl_links"))
 			assert.Equal(t, "false", values.Get("unfurl_media"))
+		})
+	}
+}
+
+func TestClient_GetMessageBlocks_OptionButtons(t *testing.T) {
+	t.Parallel()
+
+	newClient := func(t *testing.T, settings *config.ManagerSettings) *Client {
+		t.Helper()
+
+		c := newUpdateTestClient(t, &fakeSlackAPI{})
+		require.NoError(t, settings.InitAndValidate())
+		c.managerSettings = models.NewManagerSettingsWrapper(settings)
+
+		return c
+	}
+
+	hasOptionButtons := func(t *testing.T, c *Client, issue *models.Issue) bool {
+		t.Helper()
+
+		blocks, err := json.Marshal(c.getMessageBlocks(issue, models.ActionAlert, postUpdateMethodUpdate))
+		require.NoError(t, err)
+
+		return strings.Contains(string(blocks), `"block_id":"issue_options"`)
+	}
+
+	tests := []struct {
+		name      string
+		settings  *config.ManagerSettings
+		activated bool
+		want      bool
+	}{
+		{"hidden by default", &config.ManagerSettings{}, false, false},
+		{"shown when activated by reaction", &config.ManagerSettings{}, true, true},
+		{"always shown globally", &config.ManagerSettings{AlwaysShowOptionButtons: true}, false, true},
+		{
+			"always shown in channel",
+			&config.ManagerSettings{AlertChannels: []*config.AlertChannelSettings{{ID: updateTestChannel, AlwaysShowOptionButtons: true}}},
+			false, true,
+		},
+		{
+			"always shown in other channel only",
+			&config.ManagerSettings{AlertChannels: []*config.AlertChannelSettings{{ID: "C0OTHER0001", AlwaysShowOptionButtons: true}}},
+			false, false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			issue := newUpdateTestIssue("a", "ts-a")
+			issue.IsEmojiButtonsActivated = tt.activated
+
+			assert.Equal(t, tt.want, hasOptionButtons(t, newClient(t, tt.settings), issue))
 		})
 	}
 }
