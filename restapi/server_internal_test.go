@@ -374,7 +374,8 @@ func TestServer_HandleMappings(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, w.Code)
 		assert.Contains(t, w.Header().Get("Content-Type"), "application/json")
-		require.Len(t, body, 1)
+		require.Len(t, body, 2)
+		assert.Equal(t, []any{}, body["strictAlertTypes"], "always an array, never null")
 
 		rules, ok := body["rules"].([]any)
 		require.True(t, ok)
@@ -403,6 +404,22 @@ func TestServer_HandleMappings(t *testing.T) {
 			"channel":      "C987654321",
 			"matchAll":     true,
 		}, rules[1])
+	})
+
+	t.Run("returns strict alert types", func(t *testing.T) {
+		t.Parallel()
+
+		server, _, _ := newTestServer(t)
+		server.apiSettings.Store(&config.APISettings{
+			StrictAlertTypes: []string{"data-governance"},
+			RoutingRules: []*config.RoutingRule{
+				{Name: "fallback-dg", AlertType: "data-governance", MatchAll: true, Channel: "C123456789"},
+			},
+		})
+
+		_, body := getMappings(t, server)
+
+		assert.Equal(t, []any{"data-governance"}, body["strictAlertTypes"])
 	})
 
 	t.Run("includes rules restricted to an alert type", func(t *testing.T) {

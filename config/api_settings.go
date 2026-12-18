@@ -52,6 +52,18 @@ type APISettings struct {
 	// a catch-all rule (MatchAll: true) as the last rule to handle unmatched alerts.
 	RoutingRules []*RoutingRule `json:"routingRules" mapstructure:"routingRules" yaml:"routingRules"`
 
+	// StrictAlertTypes lists alert types that are only routed by rules with that exact AlertType.
+	//
+	// By default, an alert whose type has no matching rule at a precedence level falls back to a rule with no
+	// AlertType at that level, and finally to a match-all rule with no AlertType. For a strict alert type, rules
+	// with no AlertType are skipped at every level, so an alert of that type that no typed rule matches is routed
+	// by the match-all rule with that type. This keeps a separate line of alerts (with its own channels) from
+	// leaking into the channels of the regular rules.
+	//
+	// Every strict alert type must have a match-all rule with that AlertType; InitAndValidate rejects the
+	// settings otherwise. Values are case-insensitive, and must be non-empty and unique.
+	StrictAlertTypes []string `json:"strictAlertTypes" mapstructure:"strictAlertTypes" yaml:"strictAlertTypes"`
+
 	// APIKeys are the API keys accepted by the built-in API key authentication. They are only used when the
 	// server has API key authentication enabled (Server.WithAPIKeyAuth); otherwise they are ignored.
 	//
@@ -70,8 +82,9 @@ type APISettings struct {
 	// and are replaced by a custom types.ChannelAuthorizer if the server has one.
 	AccessRules []*AccessRule `json:"accessRules" mapstructure:"accessRules" yaml:"accessRules"`
 
-	ruleMatchCache *routeMatchCache
-	initialized    bool
+	ruleMatchCache   *routeMatchCache
+	strictAlertTypes map[string]struct{}
+	initialized      bool
 }
 
 // RoutingRule defines a single rule for mapping alert route keys to Slack channels.
@@ -94,6 +107,9 @@ type APISettings struct {
 // with a matching AlertType take precedence over rules with no AlertType at the same
 // precedence level. This allows routing different alert types to different channels
 // even when they share the same route key.
+//
+// Rules with no AlertType match alerts of any type, unless the type is listed in
+// APISettings.StrictAlertTypes.
 //
 // # Example Configuration
 //
@@ -131,7 +147,8 @@ type RoutingRule struct {
 	// include "security", "compliance", "metrics", "infrastructure".
 	//
 	// When multiple rules match a route key, rules with a matching AlertType take
-	// precedence over rules with no AlertType. Leave empty to match all alert types.
+	// precedence over rules with no AlertType. Leave empty to match all alert types
+	// except those in APISettings.StrictAlertTypes.
 	AlertType string `json:"alertType" mapstructure:"alertType" yaml:"alertType"`
 
 	// Equals lists exact route key values that this rule matches. Matching is
@@ -193,8 +210,9 @@ func (s *APISettings) Clone() (*APISettings, error) {
 //  3. Compiles regular expressions for MatchesRegex patterns
 //  4. Validates that each rule has at least one matching mechanism configured
 //  5. Validates that all channel IDs are valid Slack channel ID format
-//  6. Validates the API keys (see [APIKey]), the default channel access and the access rules (see [AccessRule])
-//  7. Initializes the route match cache for performance (see [MaxRouteMatchCacheSize])
+//  6. Validates the strict alert types (see [APISettings.StrictAlertTypes])
+//  7. Validates the API keys (see [APIKey]), the default channel access and the access rules (see [AccessRule])
+//  8. Initializes the route match cache for performance (see [MaxRouteMatchCacheSize])
 //
 // This method is idempotent - calling it multiple times on an already-initialized
 // APISettings has no effect. The API Server calls this internally when settings
@@ -284,6 +302,10 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 		}
 	}
 
+	if err := s.initStrictAlertTypes(); err != nil {
+		return err
+	}
+
 	if err := s.initAPIKeys(); err != nil {
 		return err
 	}
@@ -295,7 +317,7 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 	s.ruleMatchCache = newRouteMatchCache(MaxRouteMatchCacheSize)
 	s.initialized = true
 
-	logger.Infof("API settings initialized with %d routing rules, %d API keys and %d access rules (default channel access: %s)", len(s.RoutingRules), len(s.APIKeys), len(s.AccessRules), s.DefaultChannelAccess)
+	logger.Infof("API settings initialized with %d routing rules, %d strict alert types, %d API keys and %d access rules (default channel access: %s)", len(s.RoutingRules), len(s.StrictAlertTypes), len(s.APIKeys), len(s.AccessRules), s.DefaultChannelAccess)
 
 	for i, rule := range s.RoutingRules {
 		logger.Debugf("Routing rule #%d name:%s channel:%s equals:%v hasPrefix:%v regex:%v matchAll:%v", i, rule.Name, rule.Channel, rule.Equals, rule.HasPrefix, rule.MatchesRegex, rule.MatchAll)
@@ -315,7 +337,8 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 //
 // Within each precedence level, rules with a matching AlertType take priority over rules
 // with no AlertType configured. This allows different alert types to be routed to different
-// channels even when they share the same route key.
+// channels even when they share the same route key. Rules with no AlertType are skipped for
+// alert types in [APISettings.StrictAlertTypes].
 //
 // Results are cached for performance, as route matching occurs frequently during alert
 // processing. The cache holds at most [MaxRouteMatchCacheSize] entries; when it is full, the
@@ -415,9 +438,11 @@ func (s *APISettings) matchRoutingRule(key, alertType string) (routeMatchResult,
 }
 
 // findRule returns the first rule that matches the key with match and has the alert type, or else the first
-// rule that matches the key and has no alert type.
+// rule that matches the key and has no alert type (unless the alert type is strict).
 func (s *APISettings) findRule(key, alertType string, matchType types.RouteMatchType, match func(*RoutingRule, string) (string, bool)) (routeMatchResult, string) {
 	var emptyAlertTypeMatch routeMatchResult
+
+	strict := s.isStrictAlertType(alertType)
 
 	for _, rule := range s.RoutingRules {
 		pattern, ok := match(rule, key)
@@ -427,7 +452,7 @@ func (s *APISettings) findRule(key, alertType string, matchType types.RouteMatch
 
 		if alertType == rule.AlertType {
 			return routeMatchResult{rule: rule, matchType: matchType, pattern: pattern}, fmt.Sprintf("%s match for key, exact match for alert type", matchType)
-		} else if rule.AlertType == "" && emptyAlertTypeMatch.rule == nil {
+		} else if rule.AlertType == "" && !strict && emptyAlertTypeMatch.rule == nil {
 			emptyAlertTypeMatch = routeMatchResult{rule: rule, matchType: matchType, pattern: pattern}
 		}
 	}
@@ -447,6 +472,10 @@ func (s *APISettings) findRuleWithMatchAll(alertType string) (routeMatchResult, 
 		}
 	}
 
+	if s.isStrictAlertType(alertType) {
+		return routeMatchResult{}, "no match-all rule with exact alert type for strict alert type"
+	}
+
 	// Then try to find a match-all rule with an empty alert type
 	for _, rule := range s.RoutingRules {
 		if rule.MatchAll && rule.AlertType == "" {
@@ -455,6 +484,44 @@ func (s *APISettings) findRuleWithMatchAll(alertType string) (routeMatchResult, 
 	}
 
 	return routeMatchResult{}, "no matching rule found"
+}
+
+// initStrictAlertTypes normalizes and validates the strict alert types: they must be non-empty, unique, and have a
+// match-all rule with the same alert type.
+func (s *APISettings) initStrictAlertTypes() error {
+	s.strictAlertTypes = make(map[string]struct{}, len(s.StrictAlertTypes))
+
+	for i, t := range s.StrictAlertTypes {
+		t = strings.ToLower(strings.TrimSpace(t))
+
+		if t == "" {
+			return fmt.Errorf("strictAlertTypes[%d] cannot be empty", i)
+		}
+
+		if _, ok := s.strictAlertTypes[t]; ok {
+			return fmt.Errorf("strictAlertTypes[%d] is not unique", i)
+		}
+
+		hasMatchAll := slices.ContainsFunc(s.RoutingRules, func(r *RoutingRule) bool {
+			return r.MatchAll && r.AlertType == t
+		})
+
+		if !hasMatchAll {
+			return fmt.Errorf("strictAlertTypes[%d] (%s) has no match-all rule with that alert type", i, t)
+		}
+
+		s.StrictAlertTypes[i] = t
+		s.strictAlertTypes[t] = struct{}{}
+	}
+
+	return nil
+}
+
+// isStrictAlertType returns true if the (normalized) alert type is in [APISettings.StrictAlertTypes].
+// The empty alert type is never strict.
+func (s *APISettings) isStrictAlertType(alertType string) bool {
+	_, ok := s.strictAlertTypes[alertType]
+	return ok
 }
 
 // clone returns a copy of the rule that shares no slices with it.

@@ -518,8 +518,9 @@ paths:
       operationId: getMappings
       summary: List routing rules
       description: |
-        Returns the routing rules. Clients that match route keys themselves must also consider `alertType`, or
-        they may match typed rules that the API would not apply to their (untyped) alerts. To find the rule for a
+        Returns the routing rules and the strict alert types. Clients that match route keys themselves must also
+        consider `alertType` and `strictAlertTypes`, or they may match rules that the API would not apply to their
+        alerts. To find the rule for a
         route key, use `GET /mappings/match`, which applies the same matching as alert routing.
       security:
         - bearerAuth: [config:read]
@@ -527,7 +528,7 @@ paths:
         - {}
       responses:
         '200':
-          description: The routing rules, in the order they are evaluated.
+          description: The routing rules, in the order they are evaluated, and the strict alert types.
           content:
             application/json:
               schema:
@@ -1438,12 +1439,20 @@ components:
 
     Mappings:
       type: object
-      required: [rules]
+      required: [rules, strictAlertTypes]
       properties:
         rules:
           type: array
           items:
             $ref: '#/components/schemas/MappingRule'
+        strictAlertTypes:
+          type: array
+          description: |
+            Alert types that are only routed by rules with that exact `alertType`: rules without `alertType` are
+            skipped for them at every level, so unmatched alerts of these types go to the match-all rule with the
+            same type. Lowercase. Empty if there are none.
+          items:
+            type: string
 
     MappingRule:
       type: object

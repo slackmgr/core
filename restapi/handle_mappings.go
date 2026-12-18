@@ -12,7 +12,8 @@ import (
 
 // mappingsResponse is the /mappings response format.
 type mappingsResponse struct {
-	Rules []*mappingRule `json:"rules"`
+	Rules            []*mappingRule `json:"rules"`
+	StrictAlertTypes []string       `json:"strictAlertTypes"`
 }
 
 type mappingRule struct {
@@ -27,10 +28,14 @@ type mappingRule struct {
 	MatchAll     bool     `json:"matchAll"`
 }
 
-// handleMappings returns the routing rules, in the order they are evaluated.
+// handleMappings returns the routing rules, in the order they are evaluated, and the strict alert types.
 func (s *Server) handleMappings(c *gin.Context) {
-	rules := s.apiSettings.Load().RoutingRules
-	mappings := &mappingsResponse{Rules: make([]*mappingRule, 0, len(rules))}
+	settings := s.apiSettings.Load()
+	rules := settings.RoutingRules
+	mappings := &mappingsResponse{
+		Rules:            make([]*mappingRule, 0, len(rules)),
+		StrictAlertTypes: append(make([]string, 0, len(settings.StrictAlertTypes)), settings.StrictAlertTypes...),
+	}
 
 	for _, rule := range rules {
 		mappings.Rules = append(mappings.Rules, &mappingRule{

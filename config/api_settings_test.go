@@ -923,3 +923,114 @@ func TestAPISettings_Clone(t *testing.T) {
 		assert.Empty(t, clone.RoutingRules)
 	})
 }
+
+func TestAPISettings_InitAndValidate_StrictAlertTypes(t *testing.T) {
+	t.Parallel()
+
+	typedCatchAll := &config.RoutingRule{Name: "catch-all-dg", AlertType: "data-governance", MatchAll: true, Channel: "C1111111111"}
+	catchAll := &config.RoutingRule{Name: "catch-all", MatchAll: true, Channel: "C2222222222"}
+	typedExact := &config.RoutingRule{Name: "exact-dg", AlertType: "data-governance", Equals: []string{"key"}, Channel: "C3333333333"}
+
+	tests := []struct {
+		name        string
+		rules       []*config.RoutingRule
+		strict      []string
+		expectError string
+	}{
+		{name: "strict type with typed match-all rule", rules: []*config.RoutingRule{typedCatchAll, catchAll}, strict: []string{"data-governance"}},
+		{name: "strict type is case-insensitive and trimmed", rules: []*config.RoutingRule{typedCatchAll}, strict: []string{" Data-Governance "}},
+		{name: "empty strict type", rules: []*config.RoutingRule{typedCatchAll}, strict: []string{" "}, expectError: "strictAlertTypes[0] cannot be empty"},
+		{name: "duplicate strict type", rules: []*config.RoutingRule{typedCatchAll}, strict: []string{"data-governance", "DATA-GOVERNANCE"}, expectError: "strictAlertTypes[1] is not unique"},
+		{name: "strict type without match-all rule", rules: []*config.RoutingRule{typedExact, catchAll}, strict: []string{"data-governance"}, expectError: "strictAlertTypes[0] (data-governance) has no match-all rule with that alert type"},
+		{name: "strict type without any rule", rules: []*config.RoutingRule{catchAll}, strict: []string{"security"}, expectError: "strictAlertTypes[0] (security) has no match-all rule with that alert type"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			settings := &config.APISettings{StrictAlertTypes: tt.strict}
+			for _, r := range tt.rules {
+				c := *r
+				settings.RoutingRules = append(settings.RoutingRules, &c)
+			}
+
+			err := settings.InitAndValidate(&mockLogger{})
+			if tt.expectError != "" {
+				require.EqualError(t, err, tt.expectError)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"data-governance"}, settings.StrictAlertTypes)
+		})
+	}
+}
+
+func TestAPISettings_Match_StrictAlertTypes(t *testing.T) {
+	t.Parallel()
+
+	settings := &config.APISettings{
+		StrictAlertTypes: []string{"data-governance"},
+		RoutingRules: []*config.RoutingRule{
+			{Name: "ap", Equals: []string{"ap"}, HasPrefix: []string{"ap-"}, MatchesRegex: []string{"^analyse"}, Channel: "C1000000001"},
+			{Name: "ap-dg", AlertType: "data-governance", HasPrefix: []string{"ap-"}, Channel: "C1000000002"},
+			{Name: "di-dg", AlertType: "data-governance", MatchesRegex: []string{"^di"}, Channel: "C1000000003"},
+			{Name: "di", Equals: []string{"di"}, Channel: "C1000000004"},
+			{Name: "fallback-dg", AlertType: "data-governance", MatchAll: true, Channel: "C1000000005"},
+			{Name: "fallback", MatchAll: true, Channel: "C1000000006"},
+		},
+	}
+
+	logger := &mockLogger{}
+	require.NoError(t, settings.InitAndValidate(logger))
+
+	tests := []struct {
+		name          string
+		routeKey      string
+		alertType     string
+		wantRule      string
+		wantMatchType types.RouteMatchType
+	}{
+		{name: "strict: typed prefix rule", routeKey: "ap-foo", alertType: "data-governance", wantRule: "ap-dg", wantMatchType: types.RouteMatchPrefix},
+		{name: "strict: alert type is normalized", routeKey: "ap-foo", alertType: " Data-Governance ", wantRule: "ap-dg", wantMatchType: types.RouteMatchPrefix},
+		{name: "strict: untyped equals rule skipped for later typed rule", routeKey: "di", alertType: "data-governance", wantRule: "di-dg", wantMatchType: types.RouteMatchRegex},
+		{name: "strict: untyped rules at all levels skipped, typed fallback", routeKey: "ap", alertType: "data-governance", wantRule: "fallback-dg", wantMatchType: types.RouteMatchAll},
+		{name: "strict: untyped regex skipped, typed fallback", routeKey: "analyse", alertType: "data-governance", wantRule: "fallback-dg", wantMatchType: types.RouteMatchAll},
+		{name: "strict: unknown key goes to typed fallback", routeKey: "unknown", alertType: "data-governance", wantRule: "fallback-dg", wantMatchType: types.RouteMatchAll},
+		{name: "strict: empty key goes to typed fallback", routeKey: "", alertType: "data-governance", wantRule: "fallback-dg", wantMatchType: types.RouteMatchAll},
+		{name: "untyped alert unchanged", routeKey: "ap", wantRule: "ap", wantMatchType: types.RouteMatchEquals},
+		{name: "untyped alert skips typed rules", routeKey: "ap-foo", wantRule: "ap", wantMatchType: types.RouteMatchPrefix},
+		{name: "untyped alert uses untyped fallback", routeKey: "unknown", wantRule: "fallback", wantMatchType: types.RouteMatchAll},
+		{name: "non-strict type falls back to untyped rule", routeKey: "ap-foo", alertType: "kafka-compliance", wantRule: "ap", wantMatchType: types.RouteMatchPrefix},
+		{name: "non-strict type uses untyped fallback", routeKey: "unknown", alertType: "kafka-compliance", wantRule: "fallback", wantMatchType: types.RouteMatchAll},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			match, matched := settings.MatchRule(tt.routeKey, tt.alertType, logger)
+			require.True(t, matched)
+			assert.Equal(t, tt.wantRule, match.Rule.Name)
+			assert.Equal(t, tt.wantMatchType, match.Type)
+
+			channel, matched := settings.Match(tt.routeKey, tt.alertType, logger)
+			assert.True(t, matched)
+			assert.Equal(t, match.Rule.Channel, channel)
+		})
+	}
+}
+
+func TestAPISettings_Clone_StrictAlertTypes(t *testing.T) {
+	t.Parallel()
+
+	original := &config.APISettings{StrictAlertTypes: []string{"data-governance"}}
+
+	clone, err := original.Clone()
+	require.NoError(t, err)
+	assert.Equal(t, original.StrictAlertTypes, clone.StrictAlertTypes)
+
+	original.StrictAlertTypes[0] = "changed"
+	assert.Equal(t, []string{"data-governance"}, clone.StrictAlertTypes)
+}

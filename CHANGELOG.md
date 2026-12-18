@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `APISettings.StrictAlertTypes` (`strictAlertTypes`): alert types that are only routed by rules with that exact `alertType`. Rules without `alertType` are skipped for them at every precedence level, including the untyped match-all rule, so unmatched alerts of a strict type go to the match-all rule with that type. `InitAndValidate` requires such a match-all rule for every strict type
+- `GET /mappings` returns `strictAlertTypes`
+
 ## [0.44.0] - 2026-12-18
 
 ### Added
