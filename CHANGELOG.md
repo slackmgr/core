@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-18
+
 ### Added
 - `AlertChannelSettings.AlwaysShowOptionButtons` (`alwaysShowOptionButtons`): always shows the issue option buttons (move issue, issue details) on issue posts in a single channel, like the global `ManagerSettings.AlwaysShowOptionButtons` does for all channels
 - `ManagerSettings.ShowOptionButtons(channelID)`
@@ -897,7 +899,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.43.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.44.0...HEAD
+[0.44.0]: https://github.com/slackmgr/core/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/slackmgr/core/compare/v0.42.1...v0.43.0
 [0.42.1]: https://github.com/slackmgr/core/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/slackmgr/core/compare/v0.41.0...v0.42.0
