@@ -1,10 +1,21 @@
 package views
 
 import (
+	"strings"
+
 	"github.com/slack-go/slack"
 	"github.com/slackmgr/types"
 )
 
+// maxCheckboxOptionTextLength is Slack's limit for the text of a checkbox option.
+// It is lower than [types.MaxCheckboxOptionValueLength], so option values must be truncated when used as text.
+const maxCheckboxOptionTextLength = 75
+
+// WebhookInputView returns the blocks of the confirmation dialog for a webhook.
+//
+// Slack rejects the whole dialog if a label or an option text is empty, or if a checkbox group has no options.
+// Alert validation rejects all of these, but issues saved before it did can still have them. So inputs without a label are labelled with their ID, options without
+// text show their value, and checkbox groups without options are left out.
 func WebhookInputView(webhook *types.Webhook) []slack.Block {
 	blocks := []slack.Block{}
 
@@ -27,6 +38,10 @@ func WebhookInputView(webhook *types.Webhook) []slack.Block {
 	}
 
 	for _, input := range webhook.CheckboxInput {
+		if len(input.Options) == 0 {
+			continue
+		}
+
 		blocks = append(blocks, createCheckboxInputBlock(input))
 	}
 
@@ -34,7 +49,7 @@ func WebhookInputView(webhook *types.Webhook) []slack.Block {
 }
 
 func createStringInputBlock(input *types.WebhookPlainTextInput) *slack.InputBlock {
-	label := slack.NewTextBlockObject(slack.PlainTextType, input.Description, false, false)
+	label := slack.NewTextBlockObject(slack.PlainTextType, textOrDefault(input.Description, input.ID), false, false)
 
 	inputElement := slack.NewPlainTextInputBlockElement(nil, input.ID)
 	inputElement.Multiline = input.Multiline
@@ -58,13 +73,13 @@ func createStringInputBlock(input *types.WebhookPlainTextInput) *slack.InputBloc
 }
 
 func createCheckboxInputBlock(input *types.WebhookCheckboxInput) *slack.InputBlock {
-	label := slack.NewTextBlockObject(slack.PlainTextType, input.Label, false, false)
+	label := slack.NewTextBlockObject(slack.PlainTextType, textOrDefault(input.Label, input.ID), false, false)
 
 	checkboxGroup := slack.NewCheckboxGroupsBlockElement(input.ID)
 
 	for _, option := range input.Options {
 		optionBlock := slack.OptionBlockObject{
-			Text:  slack.NewTextBlockObject(slack.PlainTextType, option.Text, false, false),
+			Text:  slack.NewTextBlockObject(slack.PlainTextType, checkboxOptionText(option), false, false),
 			Value: option.Value,
 		}
 
@@ -80,4 +95,25 @@ func createCheckboxInputBlock(input *types.WebhookCheckboxInput) *slack.InputBlo
 	block.Optional = true
 
 	return block
+}
+
+// checkboxOptionText returns the text of the option, or its value (truncated to Slack's limit) if the text is blank.
+func checkboxOptionText(option *types.WebhookCheckboxOption) string {
+	// The value is only required to be non-empty, so it can be blank too.
+	text := textOrDefault(option.Text, textOrDefault(option.Value, "Option"))
+
+	if runes := []rune(text); len(runes) > maxCheckboxOptionTextLength {
+		return string(runes[:maxCheckboxOptionTextLength-1]) + "…"
+	}
+
+	return text
+}
+
+// textOrDefault returns text, or fallback if text is empty or only whitespace.
+func textOrDefault(text, fallback string) string {
+	if strings.TrimSpace(text) == "" {
+		return fallback
+	}
+
+	return text
 }

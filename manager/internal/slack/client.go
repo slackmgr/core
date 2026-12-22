@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,13 @@ import (
 const (
 	// PostIDInvalidChannel represents the post ID for issues with invalid channel ID
 	PostIDInvalidChannel = "INVALID_CHANNEL_ID"
+)
+
+// Slack limits for message blocks. Slack rejects the whole message if one of them is exceeded.
+const (
+	maxHeaderTextLength = 150
+	maxTextObjectLength = 3000
+	maxSectionFields    = 10
 )
 
 // slackPostsTotalMetric counts Slack post operations for issues, by result.
@@ -1027,7 +1035,10 @@ func (c *Client) getPostBlocks(issue *models.Issue, action models.SlackAction, m
 		for _, f := range issue.LastAlert.Fields {
 			fields = append(fields, newMrkdwnTextBlock(fmt.Sprintf("*%s:*\n%s", f.Title, f.Value)))
 		}
-		blocks.add(postBlockContent, slack.NewSectionBlock(nil, fields, nil))
+
+		for part := range slices.Chunk(fields, maxSectionFields) {
+			blocks.add(postBlockContent, slack.NewSectionBlock(nil, part, nil))
+		}
 	}
 
 	if issue.LastAlert.Author != "" {
@@ -1115,14 +1126,26 @@ func (c *Client) getPostBlocks(issue *models.Issue, action models.SlackAction, m
 	return blocks
 }
 
+// newMrkdwnTextBlock returns a mrkdwn text object, truncated to Slack's limit.
 func newMrkdwnTextBlock(text string) *slack.TextBlockObject {
 	text = models.NeutralizeEveryoneMentions(text, "*@\u2060everyone*")
-	return slack.NewTextBlockObject("mrkdwn", text, false, false)
+	return slack.NewTextBlockObject("mrkdwn", truncateText(text, maxTextObjectLength), false, false)
 }
 
+// newPlainTextTextBlock returns a plain text object for a header block, truncated to Slack's limit for headers. The
+// alert header is already limited, but can grow when status emojis are inserted and mentions are neutralized.
 func newPlainTextTextBlock(text string) *slack.TextBlockObject {
 	text = models.NeutralizeEveryoneMentions(text, "@\u2060everyone")
-	return slack.NewTextBlockObject("plain_text", text, true, false)
+	return slack.NewTextBlockObject("plain_text", truncateText(text, maxHeaderTextLength), true, false)
+}
+
+// truncateText truncates text to maxLength characters, ending with "..." if it was too long.
+func truncateText(text string, maxLength int) string {
+	if utf8.RuneCountInString(text) <= maxLength {
+		return text
+	}
+
+	return strings.TrimSpace(string([]rune(text)[:maxLength-3])) + "..."
 }
 
 // formatAlertCount renders an issue's alert count for the Slack footer with
@@ -1287,32 +1310,34 @@ func newerSlackPostWithLowerPriorityExists(currentIssue *models.Issue, allIssues
 	return false
 }
 
+// getTextBlocks returns the section blocks of the alert text, split into parts within Slack's limit for text objects.
+// The status emoji is inserted before the split, since it may be longer than the placeholder. In a deleted post, the
+// text is shown with strikethrough.
 func getTextBlocks(alertText, statusEmoji string, method postUpdateMethod) []slack.Block {
+	deleted := method == postUpdateMethodUpdateDeleted
+
+	if deleted {
+		// Formatting characters interfere with the strikethrough. Removed before the status emoji is inserted,
+		// since emoji names can contain underscores.
+		alertText = strings.NewReplacer("_", "", "*", "", "~", "").Replace(alertText)
+	}
+
+	alertText = strings.TrimSpace(setStatusEmoji(alertText, statusEmoji))
 	endsWithCodeBlock := strings.HasSuffix(alertText, "```")
 
 	blocks := []slack.Block{}
 
-	strikethrough := func(s string) string {
-		s = strings.TrimSpace(s)
-		s = strings.ReplaceAll(s, "_", "")
-		s = strings.ReplaceAll(s, "*", "")
-		s = strings.ReplaceAll(s, "~", "")
-		s = strings.ReplaceAll(s, "\n", "~\n~")
-		return "~" + s + "~"
-	}
-
-	for {
-		if len(alertText) <= 2800 || method == postUpdateMethodUpdateDeleted {
-			if method == postUpdateMethodUpdateDeleted {
-				alertText = strikethrough(alertText)
-			}
-
-			text := newMrkdwnTextBlock(setStatusEmoji(alertText, statusEmoji))
-			blocks = append(blocks, slack.NewSectionBlock(text, nil, nil))
-
-			break
+	add := func(part string) {
+		if deleted {
+			part = strikethrough(part)
 		}
 
+		if part != "" {
+			blocks = append(blocks, slack.NewSectionBlock(newMrkdwnTextBlock(part), nil, nil))
+		}
+	}
+
+	for len(alertText) > 2800 {
 		cutAt := findCutPoint(alertText)
 		part := strings.TrimSpace(alertText[:cutAt])
 		alertText = strings.TrimSpace(alertText[cutAt:])
@@ -1322,19 +1347,25 @@ func getTextBlocks(alertText, statusEmoji string, method postUpdateMethod) []sla
 			alertText = "```" + alertText
 		}
 
-		if method == postUpdateMethodUpdateDeleted {
-			part = strikethrough(part)
-		}
+		add(part)
+	}
 
-		text := newMrkdwnTextBlock(setStatusEmoji(part, statusEmoji))
-		blocks = append(blocks, slack.NewSectionBlock(text, nil, nil))
+	add(alertText)
 
-		if method == postUpdateMethodUpdateDeleted {
-			break
+	return blocks
+}
+
+// strikethrough returns text with strikethrough on each non-blank line, since Slack does not format across lines.
+func strikethrough(text string) string {
+	lines := strings.Split(text, "\n")
+
+	for i, line := range lines {
+		if strings.TrimSpace(line) != "" {
+			lines[i] = "~" + line + "~"
 		}
 	}
 
-	return blocks
+	return strings.Join(lines, "\n")
 }
 
 // findCutPoint returns the byte index at which to split s (assumed len(s) > 2700).

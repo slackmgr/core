@@ -65,7 +65,8 @@ func (c *Client) resolveMutedMentionNames(ctx context.Context, blocks []slack.Bl
 	}
 
 	for _, text := range texts {
-		text.Text = models.ReplaceMutedMentionNames(text.Text, userNames, groupHandles)
+		// The names can be longer than the IDs.
+		text.Text = truncateText(models.ReplaceMutedMentionNames(text.Text, userNames, groupHandles), maxTextObjectLength)
 	}
 
 	return models.ReplaceMutedMentionNames(fallbackText, userNames, groupHandles)

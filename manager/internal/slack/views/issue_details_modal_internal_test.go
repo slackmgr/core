@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/slack-go/slack"
 	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/internal/models"
 	"github.com/slackmgr/types"
@@ -241,4 +243,53 @@ func TestIssueDetailsAssets_AutoResolve(t *testing.T) {
 		require.NoError(t, marshalErr)
 		assert.Contains(t, string(data), "2 hours after last alert")
 	})
+}
+
+func TestIssueDetailsAssets_FreeFormValues(t *testing.T) {
+	t.Parallel()
+
+	sectionText := func(t *testing.T, issue *models.Issue, index int) string {
+		t.Helper()
+
+		blocks, err := IssueDetailsAssets(issue)
+		require.NoError(t, err)
+
+		section, ok := blocks.BlockSet[index].(*slack.SectionBlock)
+		require.True(t, ok)
+
+		return section.Text.Text
+	}
+
+	tests := map[string]string{
+		`C:\path`:        `C:\path`,
+		"a\nb\tc":        "a\nb\tc",
+		`"quoted" it's`:  `"quoted" it's`,
+		"<!channel> & b": "&lt;!channel&gt; &amp; b",
+	}
+
+	for in, want := range tests {
+		issue := newMinimalIssue()
+		issue.CorrelationID = in
+		issue.LastAlert.RouteKey = in
+		issue.IsMoved = true
+		issue.MoveReason = models.MoveIssueReasonUserCommand
+		issue.MovedByUser = in
+
+		assert.Equal(t, "*Correlation ID*: `"+want+"`", sectionText(t, issue, 0))
+		assert.Contains(t, sectionText(t, issue, 6), "*Route key*: `"+want+"`")
+		assert.Contains(t, sectionText(t, issue, 8), "User command ("+want+")")
+	}
+
+	for _, char := range []string{"&", "<", "a", "ø"} {
+		issue := newMinimalIssue()
+		issue.LastAlert.RouteKey = strings.Repeat(char, 3000)
+
+		text := sectionText(t, issue, 6)
+		assert.LessOrEqual(t, utf8.RuneCountInString(text), 3000)
+		assert.True(t, strings.HasSuffix(text, "...`"))
+	}
+
+	issue := newMinimalIssue()
+	issue.LastAlert.RouteKey = strings.Repeat("a", maxIssueDetailsTextLength)
+	assert.Contains(t, sectionText(t, issue, 6), issue.LastAlert.RouteKey+"`", "a value at the limit is not truncated")
 }

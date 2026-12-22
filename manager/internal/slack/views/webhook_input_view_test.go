@@ -1,6 +1,7 @@
 package views_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/slack-go/slack"
@@ -46,7 +47,7 @@ func TestWebhookInputView_BlockCount(t *testing.T) {
 			webhook: &types.Webhook{
 				URL: "https://example.com",
 				CheckboxInput: []*types.WebhookCheckboxInput{
-					{ID: "confirm", Label: "Options"},
+					{ID: "confirm", Label: "Options", Options: []*types.WebhookCheckboxOption{{Value: "a", Text: "A"}}},
 				},
 			},
 			wantBlocks: 2,
@@ -60,7 +61,7 @@ func TestWebhookInputView_BlockCount(t *testing.T) {
 					{ID: "reason", Description: "Reason"},
 				},
 				CheckboxInput: []*types.WebhookCheckboxInput{
-					{ID: "confirm", Label: "Confirm"},
+					{ID: "confirm", Label: "Confirm", Options: []*types.WebhookCheckboxOption{{Value: "a", Text: "A"}}},
 				},
 			},
 			wantBlocks: 4, // 1 header + 2 text + 1 checkbox
@@ -202,7 +203,7 @@ func TestWebhookInputView_CheckboxInput(t *testing.T) {
 		webhook := &types.Webhook{
 			URL: "https://example.com",
 			CheckboxInput: []*types.WebhookCheckboxInput{
-				{ID: "opts", Label: "Options"},
+				{ID: "opts", Label: "Options", Options: []*types.WebhookCheckboxOption{{Value: "a", Text: "A"}}},
 			},
 		}
 
@@ -295,4 +296,76 @@ func TestWebhookInputView_CheckboxInput(t *testing.T) {
 		require.True(t, ok2, "expected *slack.CheckboxGroupsBlockElement")
 		assert.Empty(t, element.InitialOptions)
 	})
+}
+
+func TestWebhookInputView_Fallbacks(t *testing.T) {
+	t.Parallel()
+
+	for _, blank := range []string{"", "  "} {
+		t.Run("blank label and description fall back to the input ID: '"+blank+"'", func(t *testing.T) {
+			t.Parallel()
+
+			blocks := views.WebhookInputView(&types.Webhook{
+				PlainTextInput: []*types.WebhookPlainTextInput{{ID: "reason", Description: blank}},
+				CheckboxInput: []*types.WebhookCheckboxInput{
+					{ID: "pods", Label: blank, Options: []*types.WebhookCheckboxOption{{Value: "a", Text: "A"}}},
+				},
+			})
+
+			require.Len(t, blocks, 3)
+
+			for i, want := range []string{"reason", "pods"} {
+				inputBlock, ok := blocks[i+1].(*slack.InputBlock)
+				require.True(t, ok, "expected *slack.InputBlock")
+				assert.Equal(t, want, inputBlock.Label.Text)
+			}
+		})
+	}
+
+	t.Run("checkbox input without options is left out", func(t *testing.T) {
+		t.Parallel()
+
+		blocks := views.WebhookInputView(&types.Webhook{
+			CheckboxInput: []*types.WebhookCheckboxInput{
+				{ID: "nil", Label: "Nil"},
+				{ID: "empty", Label: "Empty", Options: []*types.WebhookCheckboxOption{}},
+			},
+		})
+
+		assert.Len(t, blocks, 1)
+	})
+
+	optionTests := []struct {
+		name   string
+		option types.WebhookCheckboxOption
+		want   string
+	}{
+		{"text is used when set", types.WebhookCheckboxOption{Value: "a", Text: "Option A"}, "Option A"},
+		{"empty text falls back to the value", types.WebhookCheckboxOption{Value: "a"}, "a"},
+		{"blank text falls back to the value", types.WebhookCheckboxOption{Value: "a", Text: " "}, "a"},
+		{"blank text and value", types.WebhookCheckboxOption{Value: " ", Text: " "}, "Option"},
+		{"value at the Slack limit", types.WebhookCheckboxOption{Value: strings.Repeat("ø", 75)}, strings.Repeat("ø", 75)},
+		{"value above the Slack limit is truncated", types.WebhookCheckboxOption{Value: strings.Repeat("ø", 76)}, strings.Repeat("ø", 74) + "…"},
+	}
+
+	for _, tt := range optionTests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			blocks := views.WebhookInputView(&types.Webhook{
+				CheckboxInput: []*types.WebhookCheckboxInput{
+					{ID: "opts", Label: "Options", Options: []*types.WebhookCheckboxOption{&tt.option}},
+				},
+			})
+
+			require.Len(t, blocks, 2)
+			inputBlock, ok := blocks[1].(*slack.InputBlock)
+			require.True(t, ok, "expected *slack.InputBlock")
+			element, ok := inputBlock.Element.(*slack.CheckboxGroupsBlockElement)
+			require.True(t, ok, "expected *slack.CheckboxGroupsBlockElement")
+			require.Len(t, element.Options, 1)
+			assert.Equal(t, tt.want, element.Options[0].Text.Text)
+			assert.Equal(t, tt.option.Value, element.Options[0].Value, "the value must be unchanged")
+		})
+	}
 }

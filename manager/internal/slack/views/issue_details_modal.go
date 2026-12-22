@@ -4,20 +4,27 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"io"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/slack-go/slack"
 	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/internal/models"
 )
 
+// maxIssueDetailsTextLength is the maximum length of a free-form value (after escaping) in the issue details. It leaves
+// room for the other lines of the same section, within Slack's limit of 3000 characters.
+const maxIssueDetailsTextLength = 2500
+
 //go:embed issue_details_modal_assets/*
 var issueDetailsAssets embed.FS
 
 type issueDetailsArgs struct {
-	CorrelationID             string
+	CorrelationID             template.HTML
 	DatabaseID                string
 	SlackPostID               string
 	Created                   string
@@ -34,8 +41,8 @@ type issueDetailsArgs struct {
 	OriginalChannel           string
 	Escalated                 string
 	IsMoved                   string
-	MoveReason                string
-	RouteKey                  string
+	MoveReason                template.HTML
+	RouteKey                  template.HTML
 }
 
 func IssueDetailsAssets(issue *models.Issue) (slack.Blocks, error) {
@@ -52,7 +59,7 @@ func IssueDetailsAssets(issue *models.Issue) (slack.Blocks, error) {
 	}
 
 	a := issueDetailsArgs{
-		CorrelationID:             issue.CorrelationID,
+		CorrelationID:             issueDetailsText(issue.CorrelationID),
 		DatabaseID:                issue.ID,
 		SlackPostID:               issue.SlackPostID,
 		Created:                   formatTimestamp(issue.Created),
@@ -70,7 +77,7 @@ func IssueDetailsAssets(issue *models.Issue) (slack.Blocks, error) {
 		Escalated:                 strconv.FormatBool(issue.IsEscalated),
 		IsMoved:                   strconv.FormatBool(issue.IsMoved),
 		MoveReason:                "-",
-		RouteKey:                  issue.LastAlert.RouteKey,
+		RouteKey:                  issueDetailsText(issue.LastAlert.RouteKey),
 	}
 
 	if issue.IsMoved {
@@ -78,11 +85,11 @@ func IssueDetailsAssets(issue *models.Issue) (slack.Blocks, error) {
 		case models.MoveIssueReasonEscalation:
 			a.MoveReason = "Escalation"
 		case models.MoveIssueReasonUserCommand:
-			a.MoveReason = fmt.Sprintf("User command (%s)", issue.MovedByUser)
+			a.MoveReason = issueDetailsText(fmt.Sprintf("User command (%s)", issue.MovedByUser))
 		case models.MoveIssueReasonHandoff:
-			a.MoveReason = fmt.Sprintf("Handoff from direct message (%s)", issue.MovedByUser)
+			a.MoveReason = issueDetailsText(fmt.Sprintf("Handoff from direct message (%s)", issue.MovedByUser))
 		default:
-			a.MoveReason = string(issue.MoveReason)
+			a.MoveReason = issueDetailsText(string(issue.MoveReason))
 		}
 	}
 
@@ -107,6 +114,56 @@ func IssueDetailsAssets(issue *models.Issue) (slack.Blocks, error) {
 	}
 
 	return view.Blocks, nil
+}
+
+// issueDetailsText escapes a free-form value for the JSON template of the issue details, and truncates it to
+// maxIssueDetailsTextLength. The template engine escapes for HTML only, which leaves backslashes and line breaks that
+// make the JSON invalid. Only &, < and > are escaped for Slack, which does not decode other HTML entities.
+func issueDetailsText(s string) template.HTML {
+	const ellipsis = "..."
+
+	var (
+		b      strings.Builder
+		length int
+		cutAt  int // Byte length of the longest prefix that has room for the ellipsis
+	)
+
+	for _, r := range s {
+		escaped := string(r)
+
+		switch r {
+		case '&':
+			escaped = "&amp;"
+		case '<':
+			escaped = "&lt;"
+		case '>':
+			escaped = "&gt;"
+		}
+
+		length += utf8.RuneCountInString(escaped)
+
+		if length > maxIssueDetailsTextLength {
+			return jsonStringContent(b.String()[:cutAt] + ellipsis)
+		}
+
+		b.WriteString(escaped)
+
+		if length <= maxIssueDetailsTextLength-len(ellipsis) {
+			cutAt = b.Len()
+		}
+	}
+
+	return jsonStringContent(b.String())
+}
+
+// jsonStringContent returns s encoded as a JSON string, without the surrounding quotes.
+func jsonStringContent(s string) template.HTML {
+	encoded, err := json.Marshal(s)
+	if err != nil {
+		return "" // Cannot happen for a string
+	}
+
+	return template.HTML(encoded[1 : len(encoded)-1]) // #nosec G203 -- escaped for Slack and JSON, never rendered as HTML
 }
 
 func formatTimestamp(t time.Time) string {

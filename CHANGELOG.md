@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** the API rejects alerts with webhook inputs that Slack cannot show in the confirmation dialog: text inputs without `description`, checkbox inputs without `label` or `options`, and checkbox options without `text` (empty or only whitespace). The manager discards such alerts if they are already in the queue. Requires `github.com/slackmgr/types` v0.23.0
+- **Breaking:** the API rejects alerts with a `link` that is not an `http` or `https` URL, has whitespace, `<` or `>`, or is longer than 3000 characters
+
+### Fixed
+- An alert with a null item in `fields` was accepted by the API, and made the manager panic. It is now rejected
+- A `link` with a mention, such as `<!channel>`, notified the channel
+- Alerts that exceeded the limits of Slack when rendered got no Slack post (`invalid_blocks`):
+  - More than 10 `fields` are split into several blocks
+  - Headers that become too long when `:status:` is replaced or mentions are neutralized are truncated
+  - `:status:` in the text is replaced before the text is split into blocks
+  - Long texts are split into blocks also in posts that are marked as deleted
+- The issue details dialog did not open if the correlation ID or route key had a backslash or line break, and could exceed the limits of Slack with a long route key. Quotes were escaped as HTML entities, which Slack does not decode
+- The confirmation dialog of a webhook button did not open (`invalid_arguments` from Slack) if an input had no label. For issues saved before such alerts were rejected, text inputs without `description` and checkbox inputs without `label` are now labelled with their ID, checkbox options without `text` show their value (truncated to 75 characters), and checkbox inputs without options are left out of the dialog
+
 ## [0.45.0] - 2026-12-18
 
 ### Added

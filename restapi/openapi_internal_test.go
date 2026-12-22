@@ -290,7 +290,7 @@ func TestOpenAPISpec_AlertRequests(t *testing.T) {
 					w.DisplayMode = types.WebhookDisplayModeAlways
 					w.Payload = map[string]any{"service": "foo"}
 					w.PlainTextInput = []*types.WebhookPlainTextInput{{ID: "reason", Description: "Reason", MaxLength: 100}}
-					w.CheckboxInput = []*types.WebhookCheckboxInput{{ID: "opts", Options: []*types.WebhookCheckboxOption{{Value: "force", Text: "Force"}}}}
+					w.CheckboxInput = []*types.WebhookCheckboxInput{{ID: "opts", Label: "Options", Options: []*types.WebhookCheckboxOption{{Value: "force", Text: "Force"}}}}
 					w.AfterClick = &types.WebhookAfterClick{HideButtons: types.WebhookHideButtonsClicked, StatusText: "Restarting", ResetAfterSeconds: 600}
 				})
 			}),
@@ -372,6 +372,36 @@ func TestOpenAPISpec_AlertRequests(t *testing.T) {
 		{
 			name:  "invalid link",
 			body:  clientAlert(func(a *types.Alert) { a.Link = "not a url" }),
+			valid: false,
+		},
+		{
+			name:  "link with other scheme",
+			body:  clientAlert(func(a *types.Alert) { a.Link = "mailto:a@example.com" }),
+			valid: false,
+		},
+		{
+			name:  "link without host",
+			body:  clientAlert(func(a *types.Alert) { a.Link = "https:///path" }),
+			valid: false,
+		},
+		{
+			name:  "link with mention",
+			body:  clientAlert(func(a *types.Alert) { a.Link = "https://example.com/<!channel>" }),
+			valid: false,
+		},
+		{
+			name:  "link with space",
+			body:  clientAlert(func(a *types.Alert) { a.Link = "https://example.com/a b" }),
+			valid: false,
+		},
+		{
+			name:  "link too long",
+			body:  clientAlert(func(a *types.Alert) { a.Link = "https://example.com/" + strings.Repeat("a", types.MaxLinkLength) }),
+			valid: false,
+		},
+		{
+			name:  "null field",
+			body:  clientAlert(func(a *types.Alert) { a.Fields = []*types.Field{nil} }),
 			valid: false,
 		},
 		{
@@ -530,7 +560,7 @@ func TestOpenAPISpec_AlertRequests(t *testing.T) {
 			body: clientAlert(func(a *types.Alert) {
 				a.Webhooks = webhook(func(w *types.Webhook) {
 					w.SkipConfirmationDialog = true
-					w.PlainTextInput = []*types.WebhookPlainTextInput{{ID: "reason", MaxLength: 100}}
+					w.PlainTextInput = []*types.WebhookPlainTextInput{{ID: "reason", Description: "Reason", MaxLength: 100}}
 				})
 			}),
 			valid:      false,
@@ -558,6 +588,73 @@ func TestOpenAPISpec_AlertRequests(t *testing.T) {
 				})
 			}),
 			valid: false,
+		},
+		{
+			name: "webhook text input without description",
+			body: clientAlert(func(a *types.Alert) {
+				a.Webhooks = webhook(func(w *types.Webhook) {
+					w.PlainTextInput = []*types.WebhookPlainTextInput{{ID: "reason", Description: ""}}
+				})
+			}),
+		},
+		{
+			name: "webhook text input with blank description",
+			body: clientAlert(func(a *types.Alert) {
+				a.Webhooks = webhook(func(w *types.Webhook) {
+					w.PlainTextInput = []*types.WebhookPlainTextInput{{ID: "reason", Description: " "}}
+				})
+			}),
+			serverOnly: true,
+		},
+		{
+			name: "webhook checkbox input without label",
+			body: clientAlert(func(a *types.Alert) {
+				a.Webhooks = webhook(func(w *types.Webhook) {
+					w.CheckboxInput = []*types.WebhookCheckboxInput{{ID: "opts", Label: "", Options: []*types.WebhookCheckboxOption{{Value: "force", Text: "Force"}}}}
+				})
+			}),
+		},
+		{
+			name: "webhook checkbox input with blank label",
+			body: clientAlert(func(a *types.Alert) {
+				a.Webhooks = webhook(func(w *types.Webhook) {
+					w.CheckboxInput = []*types.WebhookCheckboxInput{{ID: "opts", Label: " ", Options: []*types.WebhookCheckboxOption{{Value: "force", Text: "Force"}}}}
+				})
+			}),
+			serverOnly: true,
+		},
+		{
+			name: "webhook checkbox input without options",
+			body: clientAlert(func(a *types.Alert) {
+				a.Webhooks = webhook(func(w *types.Webhook) {
+					w.CheckboxInput = []*types.WebhookCheckboxInput{{ID: "opts", Label: "Options"}}
+				})
+			}),
+		},
+		{
+			name: "webhook checkbox input with empty options",
+			body: clientAlert(func(a *types.Alert) {
+				a.Webhooks = webhook(func(w *types.Webhook) {
+					w.CheckboxInput = []*types.WebhookCheckboxInput{{ID: "opts", Label: "Options", Options: []*types.WebhookCheckboxOption{}}}
+				})
+			}),
+		},
+		{
+			name: "webhook checkbox option without text",
+			body: clientAlert(func(a *types.Alert) {
+				a.Webhooks = webhook(func(w *types.Webhook) {
+					w.CheckboxInput = []*types.WebhookCheckboxInput{{ID: "opts", Label: "Options", Options: []*types.WebhookCheckboxOption{{Value: "force", Text: ""}}}}
+				})
+			}),
+		},
+		{
+			name: "webhook checkbox option with blank text",
+			body: clientAlert(func(a *types.Alert) {
+				a.Webhooks = webhook(func(w *types.Webhook) {
+					w.CheckboxInput = []*types.WebhookCheckboxInput{{ID: "opts", Label: "Options", Options: []*types.WebhookCheckboxOption{{Value: "force", Text: " "}}}}
+				})
+			}),
+			serverOnly: true,
 		},
 		{
 			name: "too many webhooks",
