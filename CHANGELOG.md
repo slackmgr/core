@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-22
+
 ### Changed
 - **Breaking:** the API rejects alerts with webhook inputs that Slack cannot show in the confirmation dialog: text inputs without `description`, checkbox inputs without `label` or `options`, and checkbox options without `text` (empty or only whitespace). The manager discards such alerts if they are already in the queue. Requires `github.com/slackmgr/types` v0.23.0
 - **Breaking:** the API rejects alerts with a `link` that is not an `http` or `https` URL, has whitespace, `<` or `>`, or is longer than 3000 characters
@@ -920,7 +922,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.45.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.46.0...HEAD
+[0.46.0]: https://github.com/slackmgr/core/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/slackmgr/core/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/slackmgr/core/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/slackmgr/core/compare/v0.42.1...v0.43.0
