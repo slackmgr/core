@@ -71,6 +71,8 @@ func TestClient_GetMessageBlocks_SlackLimits(t *testing.T) {
 		"multi-byte text":              {Text: strings.Repeat("😀", types.MaxTextLength)},
 		"many lines":                   {Text: strings.Repeat("a\n", 5000)},
 		"code block":                   {Text: "```" + strings.Repeat("a b\n", 2400) + "```"},
+		"many code blocks":             {Text: strings.Repeat("a ```b``` ", 1000), Fields: fields},
+		"30 text blocks":               {Text: strings.Repeat("a ```b``` ", 15), Fields: fields},
 		"only formatting characters":   {Text: "***"},
 		"max footer, author and host":  {Header: "a", Footer: strings.Repeat("@a ", 300), Author: strings.Repeat("@a ", 100), Host: strings.Repeat("@a ", 100)},
 	}

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Code blocks in `text` and `textWhenResolved` are posted as rich text instead of mrkdwn, so that code copied from Slack keeps its spaces. Slack replaces spaces with non-breaking spaces when code is copied from mrkdwn, which broke YAML, for example. Alerts need no change:
+  - Long code blocks are no longer split
+  - A known language tag after the opening fence (such as `yaml`) gives syntax highlighting, and is not shown. Plain URLs in highlighted code are not clickable. Code with labelled links, and code in posts that are marked as deleted, is not highlighted, since Slack then hides the URLs and the strikethrough
+  - Code blocks with mentions, code blocks that are quoted or wrapped in formatting characters, and texts that would give more than 30 blocks are still posted as mrkdwn
+
+### Fixed
+- Code in posts that are marked as deleted lost its `_`, `*` and `~` characters
+- Long texts that ended with a code block got code fences around the text before it, and long code blocks elsewhere in the text lost their fences when split
+- A text that started with a code fence directly followed by a `<...>` token of more than 2700 characters, and ended with a code fence, made the manager loop until it ran out of memory
+
 ## [0.46.0] - 2026-12-22
 
 ### Changed

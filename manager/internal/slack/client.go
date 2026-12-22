@@ -34,6 +34,9 @@ const (
 	maxHeaderTextLength = 150
 	maxTextObjectLength = 3000
 	maxSectionFields    = 10
+
+	// minTokenCut is the minimum cut point when text is cut before a Slack token (see [avoidCuttingToken]).
+	minTokenCut = 10
 )
 
 // slackPostsTotalMetric counts Slack post operations for issues, by result.
@@ -1310,20 +1313,39 @@ func newerSlackPostWithLowerPriorityExists(currentIssue *models.Issue, allIssues
 	return false
 }
 
-// getTextBlocks returns the section blocks of the alert text, split into parts within Slack's limit for text objects.
-// The status emoji is inserted before the split, since it may be longer than the placeholder. In a deleted post, the
-// text is shown with strikethrough.
+// getTextBlocks returns the blocks of the alert text. Code blocks are posted as rich text (see [newCodeBlock]), and
+// the rest as mrkdwn sections. If that gives too many blocks, all of the text is posted as mrkdwn. In a deleted post,
+// the text is shown with strikethrough.
 func getTextBlocks(alertText, statusEmoji string, method postUpdateMethod) []slack.Block {
 	deleted := method == postUpdateMethodUpdateDeleted
+	blocks := []slack.Block{}
 
+	for _, part := range splitCodeBlocks(alertText) {
+		if part.isCode {
+			blocks = append(blocks, newCodeBlock(setStatusEmoji(part.text, statusEmoji), deleted))
+		} else {
+			blocks = append(blocks, getMrkdwnBlocks(part.text, statusEmoji, deleted)...)
+		}
+	}
+
+	if len(blocks) > maxTextBlocks {
+		return getMrkdwnBlocks(alertText, statusEmoji, deleted)
+	}
+
+	return blocks
+}
+
+// getMrkdwnBlocks returns the section blocks of a mrkdwn text, split into parts within Slack's limit for text objects.
+// The status emoji is inserted before the split, since it may be longer than the placeholder. A code block that is
+// split is closed, and opened again in the next part.
+func getMrkdwnBlocks(text, statusEmoji string, deleted bool) []slack.Block {
 	if deleted {
 		// Formatting characters interfere with the strikethrough. Removed before the status emoji is inserted,
 		// since emoji names can contain underscores.
-		alertText = strings.NewReplacer("_", "", "*", "", "~", "").Replace(alertText)
+		text = strings.NewReplacer("_", "", "*", "", "~", "").Replace(text)
 	}
 
-	alertText = strings.TrimSpace(setStatusEmoji(alertText, statusEmoji))
-	endsWithCodeBlock := strings.HasSuffix(alertText, "```")
+	text = strings.TrimSpace(setStatusEmoji(text, statusEmoji))
 
 	blocks := []slack.Block{}
 
@@ -1337,20 +1359,21 @@ func getTextBlocks(alertText, statusEmoji string, method postUpdateMethod) []sla
 		}
 	}
 
-	for len(alertText) > 2800 {
-		cutAt := findCutPoint(alertText)
-		part := strings.TrimSpace(alertText[:cutAt])
-		alertText = strings.TrimSpace(alertText[cutAt:])
+	for len(text) > 2800 {
+		cutAt := findCutPoint(text)
+		part, rest := text[:cutAt], text[cutAt:]
 
-		if endsWithCodeBlock {
-			part += "```"
-			alertText = "```" + alertText
+		if strings.Count(part, codeFence)%2 == 1 && strings.Contains(rest, codeFence) {
+			// Only line breaks are trimmed, to keep the indentation of the code.
+			part = strings.TrimSpace(part) + codeFence
+			rest = codeFence + strings.TrimLeft(rest, "\r\n")
 		}
 
-		add(part)
+		add(strings.TrimSpace(part))
+		text = strings.TrimSpace(rest)
 	}
 
-	add(alertText)
+	add(text)
 
 	return blocks
 }
@@ -1406,9 +1429,12 @@ func naturalCutPoint(s string) int {
 // avoidCuttingToken moves the cut point back to the start of a Slack token (a mention or link, such as
 // <@U123|Jane Doe> or <https://example.com|link text>) if the cut is inside one, so that the token is kept whole.
 // A < counts as the start of a token if a > follows after the cut, with no <, > or newline in between.
+//
+// A token at the very start is cut, since it is too long to be kept whole. The part before it could otherwise be only
+// the code fence that is added again to the next part, and the split would never end.
 func avoidCuttingToken(s string, cut int) int {
 	start := strings.LastIndexAny(s[:cut], "<>\n")
-	if start <= 0 || s[start] != '<' {
+	if start < minTokenCut || s[start] != '<' {
 		return cut
 	}
 
