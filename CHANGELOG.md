@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-22
+
 ### Changed
 - Code blocks in `text` and `textWhenResolved` are posted as rich text instead of mrkdwn, so that code copied from Slack keeps its spaces. Slack replaces spaces with non-breaking spaces when code is copied from mrkdwn, which broke YAML, for example. Alerts need no change:
   - Long code blocks are no longer split
@@ -933,7 +935,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.46.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.47.0...HEAD
+[0.47.0]: https://github.com/slackmgr/core/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/slackmgr/core/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/slackmgr/core/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/slackmgr/core/compare/v0.43.0...v0.44.0
