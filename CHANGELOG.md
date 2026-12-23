@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-23
+
 ### Added
 - Routes: an alternative, more compact format for the routing configuration in `APISettings` (`routes`, `keySeparators` and `fallback`), with one entry per team and a channel per alert type. The longest matching key decides which route is used, regardless of the order. Existing `routingRules` work as before, but the two formats cannot be combined. See [Routes](README.md#routes)
 - `GET /routes` and `GET /routes/match` return the routes, and the route and channel for a route key. They return HTTP 404 when the server is not configured with routes. `GET /mappings` and `GET /mappings/match` return routes translated to routing rules
@@ -941,7 +943,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.47.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.48.0...HEAD
+[0.48.0]: https://github.com/slackmgr/core/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/slackmgr/core/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/slackmgr/core/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/slackmgr/core/compare/v0.44.0...v0.45.0
