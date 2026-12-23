@@ -59,6 +59,38 @@ Alert producers do not need to know Slack channel IDs — identifiers that are o
 
 Routing rules support four match strategies, evaluated in priority order: exact match, prefix match, regex match, and a catch-all fallback. Rules can also be scoped to specific alert types, so the same route key can direct a `"security"` alert to a different channel than a `"metrics"` alert. An alert whose type no typed rule matches normally falls back to the rules without a type; list the type in `strictAlertTypes` to prevent that, so a separate line of alerts with its own channels never leaks into the regular channels and unmatched alerts of that type go to the catch-all rule with the same type (which is then required). The routing table is hot-reloaded every ten seconds without a restart. Each rule can have an optional `owner` (free text, typically a team), so other applications can look up who owns a route key with `GET /mappings/match`.
 
+#### Routes
+
+Routes are an alternative, more compact format for the routing table, with one entry per team:
+
+```yaml
+keySeparators: ["-", "/"]
+strictAlertTypes: [compliance]
+
+fallback:
+  channels:
+    default: C3456789012
+    compliance: C4567890123
+
+routes:
+  - name: payments             # required, unique
+    description: Payments team # optional
+    owner: team-payments       # optional
+    keys: [payments, "checkout*"]
+    channels:
+      default: C1234567890
+      compliance: C2345678901
+```
+
+- A key matches the identical route key, and route keys that start with the key followed by one of the `keySeparators`: `payments` matches `payments`, `payments-api` and `payments/api`, but not `paymentsapi`. Without `keySeparators`, only the identical route key matches
+- `*` at the start or end of a key is a wildcard: `checkout*`, `*-checkout`, `*-checkout-*`
+- The longest matching key of all routes decides which route is used, so the order of the routes does not matter. `payments` is preferred over `payments*`. Keys with a leading `*` are only used when no other key matches, in the order they are listed. The same key cannot be used twice
+- The alert type then decides the channel: the route's channel for the type, the route's `default`, the fallback's channel for the type, or the fallback's `default`. The `default` channels are not used for `strictAlertTypes`, so each of them must have a fallback channel. If a route has no channel for an alert, less specific routes are not tried
+- `routes`, `keySeparators` and `fallback` cannot be combined with `routingRules`. A file with both is rejected
+- The API endpoints for routing rules also work with routes, see `GET /mappings` in [API Server](#api-server-restapi)
+
+Versions before v0.48.0 ignore the routes format. When downgrading, change the settings back to `routingRules` first.
+
 ### Alert Routing to Single Users
 
 An alert can also be sent to a single Slack user, as a direct message from the app, with a **recipient key** (`recipientKey`). The key is opaque to Slack Manager: a pluggable recipient resolver in the host application (`Server.WithRecipientResolver`, implementing `types.RecipientResolver`) decides which user a key means, and whether the caller may send to that user. A typical resolver maps a service, owner or email in the key to a person, e.g. by looking it up in a service catalog.
@@ -298,12 +330,13 @@ Slack Events ──────────────────────�
 ### API Server (`restapi`)
 
 - REST server on port 8080 accepting alerts
-- Endpoints: `POST /alerts`, `POST /prometheus-alert`, `POST /alerts-test`, `GET /mappings`, `GET /mappings/match`, `GET /channels`, `GET /ping`, `GET /openapi.yaml`
+- Endpoints: `POST /alerts`, `POST /prometheus-alert`, `POST /alerts-test`, `GET /mappings`, `GET /mappings/match`, `GET /routes`, `GET /routes/match`, `GET /channels`, `GET /ping`, `GET /openapi.yaml`
   - `GET /` redirects (HTTP 302) to `APIConfig.RootRedirectURL` (`rootRedirectUrl`), e.g. a web UI on the same host, so that the API's base URL can be opened in a browser. Opt-in: without it, `/` answers HTTP 404
   - Unknown paths get HTTP 404, and methods a path does not support get HTTP 405 with an `Allow` header, both with a JSON error body
   - `POST /alert` and `POST /slackalert[s]` are deprecated aliases for `POST /alerts`, kept for legacy clients
   - `GET /mappings` returns the routing rules and the strict alert types: `{"rules":[{"name", "description", "owner", "alertType", "equals", "hasPrefix", "matchesRegex", "channel", "matchAll"}], "strictAlertTypes":[...]}`. Clients that match route keys themselves must also consider `alertType` and `strictAlertTypes`, or they may match rules that the API would not apply to their alerts
   - `GET /mappings/match?routeKey=<key>[&alertType=<type>]` returns the rule that alerts with the route key (and alert type) are routed by, with the same matching as alert routing: `{"routeKey", "alertType", "matched", "matchType", "pattern", "rule":{"name", "description", "owner", "alertType", "channel", "channelName"}}`. Other applications can use it to determine the owner of a route key. `matchType` is `equals`, `prefix`, `regex` or `matchAll` (a catch-all rule, so typically no explicit owner). `pattern` is the exact value, prefix or regular expression of the rule that matched, as listed in `GET /mappings` (the first one in the rule's list if several match; omitted for `matchAll`). No match is HTTP 200 with `matched: false`. `owner` is omitted when the rule has none (it never defaults to the rule name), and `channelName` when the Slack Manager is not in the channel. A missing or blank `routeKey` gets HTTP 400. Requires the `config:read` scope. Match results are cached (at most `config.MaxRouteMatchCacheSize` route key and alert type combinations, oldest evicted first)
+  - `GET /routes` returns the routes, and `GET /routes/match?routeKey=<key>[&alertType=<type>]` the route and channel for a route key, when the server is configured with [routes](#routes). Otherwise, they return HTTP 404. Both require the `config:read` scope. The `/mappings` endpoints also work with routes, translated to routing rules: one per channel, named `<route>` or `<route>:<alert type>`, and `FALLBACK` match-all rules. `GET /mappings/match` uses the same matching as alert routing, but clients that match route keys themselves with the translated rules may get wrong results
 - Channel names in `slackChannelId` and in escalation `moveToChannel` are mapped to channel IDs (for channels the Slack Manager is a member of)
 - Per-channel rate limiting (see [Alert Rate Limiting](#alert-rate-limiting))
 - Translates email mentions and user group handles to Slack mentions (see [Slack Mentions](#slack-mentions))

@@ -28,10 +28,11 @@ type mappingRule struct {
 	MatchAll     bool     `json:"matchAll"`
 }
 
-// handleMappings returns the routing rules, in the order they are evaluated, and the strict alert types.
+// handleMappings returns the routing rules, in the order they are evaluated, and the strict alert types. If the
+// settings have routes, they are translated to routing rules.
 func (s *Server) handleMappings(c *gin.Context) {
 	settings := s.apiSettings.Load()
-	rules := settings.RoutingRules
+	rules := settings.EffectiveRoutingRules()
 	mappings := &mappingsResponse{
 		Rules:            make([]*mappingRule, 0, len(rules)),
 		StrictAlertTypes: append(make([]string, 0, len(settings.StrictAlertTypes)), settings.StrictAlertTypes...),
@@ -58,21 +59,8 @@ func (s *Server) handleMappings(c *gin.Context) {
 // query are routed by, using the same matching as alert routing. No match is a 200 response with matched false,
 // so that clients can tell it apart from a 404 of a server without this endpoint.
 func (s *Server) handleMappingsMatch(c *gin.Context) {
-	routeKey := strings.ToLower(strings.TrimSpace(c.Query("routeKey")))
-	alertType := strings.ToLower(strings.TrimSpace(c.Query("alertType")))
-
-	if routeKey == "" {
-		c.JSON(http.StatusBadRequest, errorResponse{Error: "The routeKey query parameter is required"})
-		return
-	}
-
-	if utf8.RuneCountInString(routeKey) > types.MaxRouteKeyLength {
-		c.JSON(http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("The routeKey query parameter cannot be longer than %d characters", types.MaxRouteKeyLength)})
-		return
-	}
-
-	if utf8.RuneCountInString(alertType) > types.MaxRouteKeyLength {
-		c.JSON(http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("The alertType query parameter cannot be longer than %d characters", types.MaxRouteKeyLength)})
+	routeKey, alertType, ok := routeQuery(c)
+	if !ok {
 		return
 	}
 
@@ -93,6 +81,30 @@ func (s *Server) handleMappingsMatch(c *gin.Context) {
 	}
 
 	c.IndentedJSON(http.StatusOK, result)
+}
+
+// routeQuery returns the normalized routeKey and alertType query parameters. If they are invalid, it writes an error
+// response and returns false.
+func routeQuery(c *gin.Context) (string, string, bool) {
+	routeKey := strings.ToLower(strings.TrimSpace(c.Query("routeKey")))
+	alertType := strings.ToLower(strings.TrimSpace(c.Query("alertType")))
+
+	if routeKey == "" {
+		c.JSON(http.StatusBadRequest, errorResponse{Error: "The routeKey query parameter is required"})
+		return "", "", false
+	}
+
+	if utf8.RuneCountInString(routeKey) > types.MaxRouteKeyLength {
+		c.JSON(http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("The routeKey query parameter cannot be longer than %d characters", types.MaxRouteKeyLength)})
+		return "", "", false
+	}
+
+	if utf8.RuneCountInString(alertType) > types.MaxRouteKeyLength {
+		c.JSON(http.StatusBadRequest, errorResponse{Error: fmt.Sprintf("The alertType query parameter cannot be longer than %d characters", types.MaxRouteKeyLength)})
+		return "", "", false
+	}
+
+	return routeKey, alertType, true
 }
 
 // managedChannelName returns the name of a channel that the Slack Manager is a member of, or an empty string if

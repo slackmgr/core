@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -30,11 +31,15 @@ var slackChannelIDRegex = regexp.MustCompile(`^[0-9a-zA-Z]{9,15}$`)
 // Alerts can specify their destination in two ways:
 //  1. Direct channel ID: The alert's slackChannelID field contains a channel ID (e.g., "C1234567890")
 //  2. Route key: The alert's routeKey field contains a logical identifier that is matched
-//     against RoutingRules to determine the target channel
+//     against Routes or RoutingRules to determine the target channel
 //
-// When an alert uses a route key, the API evaluates RoutingRules in precedence order
-// (exact match > prefix match > regex match > match-all) to find the target channel.
-// See the Match method and RoutingRule documentation for details.
+// There are two formats for the routing configuration, and only one of them can be used at a time:
+//   - Routes, KeySeparators and Fallback: the most specific key wins, and each route has a channel for
+//     each alert type. See the [Route] documentation for details.
+//   - RoutingRules: evaluated in precedence order (exact match > prefix match > regex match > match-all).
+//     See the [RoutingRule] documentation for details.
+//
+// StrictAlertTypes applies to both formats.
 //
 // # Immutability
 //
@@ -50,7 +55,24 @@ type APISettings struct {
 	//
 	// If no rules match an alert's route key, the API returns an error. Consider adding
 	// a catch-all rule (MatchAll: true) as the last rule to handle unmatched alerts.
+	//
+	// RoutingRules cannot be combined with Routes, KeySeparators or Fallback.
 	RoutingRules []*RoutingRule `json:"routingRules" mapstructure:"routingRules" yaml:"routingRules"`
+
+	// Routes defines which Slack channels alerts with route keys are sent to. The order does not matter: the
+	// longest matching key decides which route is used. See [Route]. Requires a Fallback, and cannot be combined
+	// with RoutingRules.
+	Routes []*Route `json:"routes" mapstructure:"routes" yaml:"routes"`
+
+	// KeySeparators lists the characters that separate a key of a route from the rest of a route key. With
+	// "-" and "/", the key "dp" also matches "dp-foo" and "dp/foo". Without separators (the default), a key
+	// without wildcard only matches the identical route key. Each separator is a single character, and not a
+	// letter, digit, whitespace or "*". Only used with Routes.
+	KeySeparators []string `json:"keySeparators" mapstructure:"keySeparators" yaml:"keySeparators"`
+
+	// Fallback has the channels of alerts with a route key that no route matches, or with an alert type that the
+	// matching route has no channel for. Required with Routes, and only used with them.
+	Fallback *RouteFallback `json:"fallback" mapstructure:"fallback" yaml:"fallback"`
 
 	// StrictAlertTypes lists alert types that are only routed by rules with that exact AlertType.
 	//
@@ -60,8 +82,10 @@ type APISettings struct {
 	// by the match-all rule with that type. This keeps a separate line of alerts (with its own channels) from
 	// leaking into the channels of the regular rules.
 	//
-	// Every strict alert type must have a match-all rule with that AlertType; InitAndValidate rejects the
-	// settings otherwise. Values are case-insensitive, and must be non-empty and unique.
+	// With Routes, the "default" channels of the routes and the fallback are not used for strict alert types.
+	//
+	// Every strict alert type must have a match-all rule with that AlertType (or with Routes, a fallback channel
+	// for the alert type); InitAndValidate rejects the settings otherwise. Values are case-insensitive, and must be non-empty and unique.
 	StrictAlertTypes []string `json:"strictAlertTypes" mapstructure:"strictAlertTypes" yaml:"strictAlertTypes"`
 
 	// APIKeys are the API keys accepted by the built-in API key authentication. They are only used when the
@@ -83,6 +107,7 @@ type APISettings struct {
 	AccessRules []*AccessRule `json:"accessRules" mapstructure:"accessRules" yaml:"accessRules"`
 
 	ruleMatchCache   *routeMatchCache
+	routeTable       *routeTable // nil unless the settings have routes
 	strictAlertTypes map[string]struct{}
 	initialized      bool
 }
@@ -202,7 +227,7 @@ func (s *APISettings) Clone() (*APISettings, error) {
 	return clone, nil
 }
 
-// InitAndValidate initializes internal data structures and validates all routing rules and API keys.
+// InitAndValidate initializes internal data structures and validates all routing rules (or routes) and API keys.
 //
 // This method performs the following operations:
 //  1. Normalizes all string values (trims whitespace, converts to lowercase for matching)
@@ -211,8 +236,9 @@ func (s *APISettings) Clone() (*APISettings, error) {
 //  4. Validates that each rule has at least one matching mechanism configured
 //  5. Validates that all channel IDs are valid Slack channel ID format
 //  6. Validates the strict alert types (see [APISettings.StrictAlertTypes])
-//  7. Validates the API keys (see [APIKey]), the default channel access and the access rules (see [AccessRule])
-//  8. Initializes the route match cache for performance (see [MaxRouteMatchCacheSize])
+//  7. Validates the routes, key separators and fallback (see [Route]), which cannot be combined with routing rules
+//  8. Validates the API keys (see [APIKey]), the default channel access and the access rules (see [AccessRule])
+//  9. Initializes the route match cache for performance (see [MaxRouteMatchCacheSize])
 //
 // This method is idempotent - calling it multiple times on an already-initialized
 // APISettings has no effect. The API Server calls this internally when settings
@@ -222,6 +248,10 @@ func (s *APISettings) Clone() (*APISettings, error) {
 func (s *APISettings) InitAndValidate(logger types.Logger) error {
 	if s.initialized {
 		return nil
+	}
+
+	if s.usesRoutes() && len(s.RoutingRules) > 0 {
+		return errors.New("routingRules cannot be combined with routes, keySeparators or fallback")
 	}
 
 	ruleNames := make(map[string]struct{})
@@ -306,6 +336,12 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 		return err
 	}
 
+	if s.usesRoutes() {
+		if err := s.initRoutes(); err != nil {
+			return err
+		}
+	}
+
 	if err := s.initAPIKeys(); err != nil {
 		return err
 	}
@@ -317,10 +353,14 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 	s.ruleMatchCache = newRouteMatchCache(MaxRouteMatchCacheSize)
 	s.initialized = true
 
-	logger.Infof("API settings initialized with %d routing rules, %d strict alert types, %d API keys and %d access rules (default channel access: %s)", len(s.RoutingRules), len(s.StrictAlertTypes), len(s.APIKeys), len(s.AccessRules), s.DefaultChannelAccess)
+	logger.Infof("API settings initialized with %d routing rules, %d routes, %d strict alert types, %d API keys and %d access rules (default channel access: %s)", len(s.RoutingRules), len(s.Routes), len(s.StrictAlertTypes), len(s.APIKeys), len(s.AccessRules), s.DefaultChannelAccess)
 
 	for i, rule := range s.RoutingRules {
 		logger.Debugf("Routing rule #%d name:%s channel:%s equals:%v hasPrefix:%v regex:%v matchAll:%v", i, rule.Name, rule.Channel, rule.Equals, rule.HasPrefix, rule.MatchesRegex, rule.MatchAll)
+	}
+
+	for i, route := range s.Routes {
+		logger.Debugf("Route #%d name:%s keys:%v channels:%v", i, route.Name, route.Keys, route.Channels)
 	}
 
 	return nil
@@ -339,6 +379,8 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 // with no AlertType configured. This allows different alert types to be routed to different
 // channels even when they share the same route key. Rules with no AlertType are skipped for
 // alert types in [APISettings.StrictAlertTypes].
+//
+// If the settings have routes, the channel is found as described for [Route] instead.
 //
 // Results are cached for performance, as route matching occurs frequently during alert
 // processing. The cache holds at most [MaxRouteMatchCacheSize] entries; when it is full, the
@@ -374,6 +416,9 @@ type RuleMatch struct {
 // precedence as [APISettings.Match]. It returns the matching rule (a copy), the kind of match
 // that selected it and the value of the rule that matched, and true; or (nil, false) if no
 // rule matches.
+//
+// If the settings have routes, the rule is one of [APISettings.EffectiveRoutingRules], and it is a match-all rule if
+// the channel is a fallback channel. Use [APISettings.MatchRoute] to get the route.
 func (s *APISettings) MatchRule(routeKey, alertType string, logger types.Logger) (*RuleMatch, bool) {
 	result := s.match(routeKey, alertType, logger)
 	if result.rule == nil {
@@ -381,6 +426,48 @@ func (s *APISettings) MatchRule(routeKey, alertType string, logger types.Logger)
 	}
 
 	return &RuleMatch{Rule: result.rule.clone(), Type: result.matchType, Pattern: result.pattern}, true
+}
+
+// MatchRoute finds the route and channel for a route key and alert type, as used by [APISettings.Match]. The
+// result is a copy. It returns (nil, false) if the settings have no routes (see [APISettings.UsesRoutes]). Otherwise
+// there is always a result, since unmatched alerts have a fallback channel.
+func (s *APISettings) MatchRoute(routeKey, alertType string, logger types.Logger) (*RouteResult, bool) {
+	if s.routeTable == nil {
+		return nil, false
+	}
+
+	result := *s.match(routeKey, alertType, logger).route
+	if result.Route != nil {
+		result.Route = result.Route.clone()
+	}
+
+	return &result, true
+}
+
+// UsesRoutes returns true if the (initialized) settings have the routes format, and false if they have routing rules
+// or no routing configuration at all.
+func (s *APISettings) UsesRoutes() bool {
+	return s.routeTable != nil
+}
+
+// EffectiveRoutingRules returns a copy of the routing rules. If the settings have routes, they are translated to
+// routing rules: one for each channel of each route, named after the route (with the alert type added, as in
+// "name:type", unless it is the default channel), and match-all rules named FALLBACK for the fallback channels.
+//
+// The translated rules describe the routes, but should not be used for matching, since routing rules cannot express
+// that the longest key is used. Use [APISettings.MatchRule] or [APISettings.MatchRoute] instead.
+func (s *APISettings) EffectiveRoutingRules() []*RoutingRule {
+	rules := s.RoutingRules
+	if s.routeTable != nil {
+		rules = s.routeTable.rules
+	}
+
+	clones := make([]*RoutingRule, 0, len(rules))
+	for _, rule := range rules {
+		clones = append(clones, rule.clone())
+	}
+
+	return clones
 }
 
 // match normalizes the route key and alert type, and returns the (cached) matching rule. The returned rule is
@@ -412,6 +499,10 @@ func (s *APISettings) match(routeKey, alertType string, logger types.Logger) rou
 // matchRoutingRule evaluates the rules in precedence order, and returns the match (with a nil rule if none
 // matches) and the reason, for logging.
 func (s *APISettings) matchRoutingRule(key, alertType string) (routeMatchResult, string) {
+	if s.routeTable != nil {
+		return s.routeTable.match(key, alertType)
+	}
+
 	if len(s.RoutingRules) == 0 {
 		return routeMatchResult{}, "no rules defined"
 	}
@@ -487,7 +578,7 @@ func (s *APISettings) findRuleWithMatchAll(alertType string) (routeMatchResult, 
 }
 
 // initStrictAlertTypes normalizes and validates the strict alert types: they must be non-empty, unique, and have a
-// match-all rule with the same alert type.
+// match-all rule with the same alert type, or with routes, a fallback channel for the alert type.
 func (s *APISettings) initStrictAlertTypes() error {
 	s.strictAlertTypes = make(map[string]struct{}, len(s.StrictAlertTypes))
 
@@ -500,6 +591,21 @@ func (s *APISettings) initStrictAlertTypes() error {
 
 		if _, ok := s.strictAlertTypes[t]; ok {
 			return fmt.Errorf("strictAlertTypes[%d] is not unique", i)
+		}
+
+		if s.usesRoutes() {
+			if t == types.DefaultChannelType {
+				return fmt.Errorf("strictAlertTypes[%d] cannot be %q", i, t)
+			}
+
+			if !s.Fallback.hasChannel(t) {
+				return fmt.Errorf("strictAlertTypes[%d] (%s) has no channel in fallback.channels", i, t)
+			}
+
+			s.StrictAlertTypes[i] = t
+			s.strictAlertTypes[t] = struct{}{}
+
+			continue
 		}
 
 		hasMatchAll := slices.ContainsFunc(s.RoutingRules, func(r *RoutingRule) bool {

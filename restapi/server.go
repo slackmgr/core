@@ -552,6 +552,10 @@ func (s *Server) registerRoutes(engine *gin.Engine) {
 	configRead.GET("/mappings", s.handleMappings)
 	configRead.GET("/mappings/match", s.handleMappingsMatch)
 
+	// Routes, and the route and channel of a route key (only when the settings have routes)
+	configRead.GET("/routes", s.handleRoutes)
+	configRead.GET("/routes/match", s.handleRoutesMatch)
+
 	// List channels managed by Slack Manager
 	configRead.GET("/channels", s.handleChannels)
 

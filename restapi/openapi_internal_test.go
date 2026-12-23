@@ -871,6 +871,47 @@ func TestOpenAPISpec_Responses(t *testing.T) {
 			setup: enableAuth, wantStatus: http.StatusForbidden,
 		},
 		{
+			name: "get routes", method: http.MethodGet, path: "/routes",
+			setup: func(s *Server, _ *mockFifoQueueProducer, _ *mockChannelInfoProvider) {
+				s.apiSettings.Store(testRouteSettings(t))
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "get mappings with routes", method: http.MethodGet, path: "/mappings",
+			setup: func(s *Server, _ *mockFifoQueueProducer, _ *mockChannelInfoProvider) {
+				s.apiSettings.Store(testRouteSettings(t))
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "resolve route key", method: http.MethodGet, path: "/routes/match?routeKey=pay-api&alertType=security",
+			setup: func(s *Server, _ *mockFifoQueueProducer, _ *mockChannelInfoProvider) {
+				s.apiSettings.Store(testRouteSettings(t))
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "resolve route key without route", method: http.MethodGet, path: "/routes/match?routeKey=unknown",
+			setup: func(s *Server, _ *mockFifoQueueProducer, _ *mockChannelInfoProvider) {
+				s.apiSettings.Store(testRouteSettings(t))
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name: "resolve without route key", method: http.MethodGet, path: "/routes/match",
+			setup: func(s *Server, _ *mockFifoQueueProducer, _ *mockChannelInfoProvider) {
+				s.apiSettings.Store(testRouteSettings(t))
+			},
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "get routes without routes", method: http.MethodGet, path: "/routes", wantStatus: http.StatusNotFound,
+		},
+		{
+			name: "resolve route key without routes", method: http.MethodGet, path: "/routes/match?routeKey=a", wantStatus: http.StatusNotFound,
+		},
+		{
 			name: "get channels", method: http.MethodGet, path: "/channels", wantStatus: http.StatusOK,
 		},
 		{

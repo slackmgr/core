@@ -639,6 +639,8 @@ func TestServer_RegisterRoutes(t *testing.T) {
 		"POST /alerts-test/:slackChannelId",
 		"GET /mappings",
 		"GET /mappings/match",
+		"GET /routes",
+		"GET /routes/match",
 		"GET /channels",
 		"GET /ping",
 		"GET /openapi.yaml",

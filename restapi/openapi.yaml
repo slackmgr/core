@@ -522,6 +522,11 @@ paths:
         consider `alertType` and `strictAlertTypes`, or they may match rules that the API would not apply to their
         alerts. To find the rule for a
         route key, use `GET /mappings/match`, which applies the same matching as alert routing.
+
+        If the server is configured with routes (see `GET /routes`), they are translated to routing rules: one for
+        each channel of each route, named after the route, with the alert type added (`name:type`) unless it is the
+        default channel. The fallback channels are match-all rules named `FALLBACK`. Matching route keys with the
+        translated rules can give wrong results: use `GET /mappings/match`.
       security:
         - bearerAuth: [config:read]
         - basicAuth: [config:read]
@@ -551,6 +556,9 @@ paths:
         Returns the routing rule that alerts with the route key (and alert type) are routed by, using the same
         matching and precedence as alert routing: exact match, prefix match, regex match, then match-all.
         Other applications can use it to determine the owner of a route key.
+
+        If the server is configured with routes, the matching of `GET /routes/match` is used, and the response has the
+        translated routing rule (see `GET /mappings`).
 
         No matching rule is not an error: the response is `200` with `matched` set to `false`.
       parameters:
@@ -596,6 +604,106 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Timeout'
+
+  /routes:
+    get:
+      tags: [Information]
+      operationId: getRoutes
+      summary: List routes
+      description: |
+        Returns the routes and the fallback channels, if the server is configured with routes. To find the route and
+        channel for a route key, use `GET /routes/match`, which applies the same matching as alert routing.
+      security:
+        - bearerAuth: [config:read]
+        - basicAuth: [config:read]
+        - {}
+      responses:
+        '200':
+          description: The routes and the fallback channels.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Routes'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The server is not configured with routes, but with routing rules (see `GET /mappings`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: The server is not configured with routes. Use GET /mappings for the routing rules
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Timeout'
+
+  /routes/match:
+    get:
+      tags: [Information]
+      operationId: resolveRouteKey
+      summary: Find the route and channel for a route key
+      description: |
+        Returns the route that a route key belongs to, and the channel that alerts with the route key and alert type
+        are sent to, using the same matching as alert routing. The route depends on the route key only: the longest
+        matching key of all routes decides. If the route has no channel for the alert type, `route` is present, and
+        `fallback` is `true`.
+      parameters:
+        - name: routeKey
+          in: query
+          required: true
+          description: The route key to match (case-insensitive, surrounding whitespace is ignored).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 1000
+          example: payments-api
+        - name: alertType
+          in: query
+          required: false
+          description: The alert type to find the channel for (case-insensitive).
+          schema:
+            type: string
+            maxLength: 1000
+          example: security
+      security:
+        - bearerAuth: [config:read]
+        - basicAuth: [config:read]
+        - {}
+      responses:
+        '200':
+          description: The route and channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteResolution'
+        '400':
+          description: The `routeKey` query parameter is missing or blank, or a query parameter is too long.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: The routeKey query parameter is required
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: The server is not configured with routes, but with routing rules (see `GET /mappings`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: The server is not configured with routes. Use GET /mappings for the routing rules
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -1561,6 +1669,138 @@ components:
           type: string
           description: The Slack channel name. Omitted if unknown, e.g. when the Slack Manager is not in the channel.
           example: payments-alerts
+
+    RouteChannels:
+      type: object
+      description: |
+        Slack channel IDs by alert type (lowercase). The entry `default` is used for alert types without an entry of
+        their own, except the strict alert types.
+      additionalProperties:
+        type: string
+      example:
+        default: C0123456789
+        security: C0123456780
+
+    Routes:
+      type: object
+      required: [keySeparators, strictAlertTypes, fallback, routes]
+      properties:
+        keySeparators:
+          type: array
+          description: |
+            The characters that separate a key from the rest of a route key. With `-`, the key `payments` also
+            matches `payments-api`. If empty, keys without wildcard only match identical route keys.
+          items:
+            type: string
+        strictAlertTypes:
+          type: array
+          description: |
+            Alert types that the `default` channels are not used for. Lowercase. Empty if there are none.
+          items:
+            type: string
+        fallback:
+          $ref: '#/components/schemas/RouteFallback'
+        routes:
+          type: array
+          description: The routes, in the order they are configured. The order only matters for keys with a leading `*`.
+          items:
+            $ref: '#/components/schemas/Route'
+
+    RouteFallback:
+      type: object
+      description: |
+        The channels of alerts with a route key that no route matches, or with an alert type that the matching route
+        has no channel for.
+      required: [channels]
+      properties:
+        channels:
+          $ref: '#/components/schemas/RouteChannels'
+
+    Route:
+      type: object
+      required: [name, description, owner, keys, channels]
+      properties:
+        name:
+          type: string
+          description: The unique route name.
+          example: payments
+        description:
+          type: string
+          description: The route description. Empty if the route has none.
+        owner:
+          type: string
+          description: The owner of the route (free text, typically a team). Empty if the route has no owner.
+          example: team-payments
+        keys:
+          type: array
+          description: |
+            The keys of the route, in lower case. A key matches the identical route key, and route keys that start
+            with the key followed by a key separator. `*` at the start or end is a wildcard. The longest matching key
+            of all routes is used. Keys with a leading `*` are only used when no other key matches.
+          items:
+            type: string
+          example: [payments, '*-checkout-*']
+        channels:
+          $ref: '#/components/schemas/RouteChannels'
+
+    RouteResolution:
+      type: object
+      description: |
+        The route and channel for a route key and alert type. `route`, `matchType` and `key` are omitted if no route
+        has a matching key.
+      required: [routeKey, alertType, fallback, channelType, channel]
+      properties:
+        routeKey:
+          type: string
+          description: The route key, normalized (trimmed and lowercased).
+          example: payments-api
+        alertType:
+          type: string
+          description: The alert type, normalized (trimmed and lowercased). Empty if none was given.
+        route:
+          $ref: '#/components/schemas/RouteResolutionRoute'
+        matchType:
+          type: string
+          enum: [exact, prefix, wildcard]
+          description: |
+            How the route key matched `key`: it is identical, it starts with the key followed by a key separator, or
+            the key has a wildcard.
+        key:
+          type: string
+          description: The key of the route that matched the route key.
+          example: payments
+        fallback:
+          type: boolean
+          description: Whether the channel is a fallback channel. Can be `true` also when `route` is present.
+        channelType:
+          type: string
+          description: The entry in `channels` that was used, i.e. the alert type or `default`.
+          example: default
+        channel:
+          type: string
+          description: The Slack channel ID that alerts are sent to.
+          example: C0123456789
+        channelName:
+          type: string
+          description: The Slack channel name. Omitted if unknown, e.g. when the Slack Manager is not in the channel.
+          example: payments-alerts
+
+    RouteResolutionRoute:
+      type: object
+      description: The route that a route key belongs to. Optional fields are omitted when empty.
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: The unique route name.
+          example: payments
+        description:
+          type: string
+          description: The route description.
+        owner:
+          type: string
+          description: The owner of the route (free text, typically a team). Omitted if the owner is unknown.
+          example: team-payments
 
     ChannelSummary:
       type: object
