@@ -402,11 +402,11 @@ func TestUpdateSingleIssue_SlackErrorHandling(t *testing.T) {
 		wantPostID      string
 		wantNeedsUpdate bool
 	}{
-		{name: "create: channel unavailable", slackErr: internal.SlackErrIsArchived, wantPostID: PostIDInvalidChannel},
+		{name: "create: channel unavailable", slackErr: internal.SlackErrIsArchived, wantPostID: models.PostIDInvalidChannel},
 		{name: "create: invalid content", slackErr: internal.SlackErrMsgBlocksTooLong, wantPostID: ""},
 		{name: "create: not in channel", slackErr: internal.SlackErrNotInChannel, wantPostID: "", wantNeedsUpdate: true},
 		{name: "create: other error", slackErr: "some_unknown_error", wantErr: true, wantPostID: "", wantNeedsUpdate: true},
-		{name: "update: channel inactive", existingPostID: "ts-a", slackErr: internal.SlackErrIsInactive, wantPostID: PostIDInvalidChannel},
+		{name: "update: channel inactive", existingPostID: "ts-a", slackErr: internal.SlackErrIsInactive, wantPostID: models.PostIDInvalidChannel},
 		{name: "update: edit window closed", existingPostID: "ts-a", slackErr: internal.SlackErrEditWindowClosed, wantPostID: "", wantNeedsUpdate: true},
 		{name: "update: invalid content", existingPostID: "ts-a", slackErr: internal.SlackErrInvalidBlocksFormat, wantPostID: ""},
 		{name: "update: not in channel", existingPostID: "ts-a", slackErr: internal.SlackErrNotInChannel, wantPostID: "", wantNeedsUpdate: true},

@@ -13,6 +13,11 @@ import (
 var nowFunc = time.Now //nolint:gochecknoglobals // Required for testing time-dependent code
 
 const (
+	// PostIDInvalidChannel is the placeholder used as [Issue.SlackPostID] for issues in a channel that does not accept
+	// posts (e.g. an archived channel), to avoid further post attempts. It is not a real post ID, and is shared by all
+	// issues in the channel (see [Issue.CurrentPostID]).
+	PostIDInvalidChannel = "INVALID_CHANNEL_ID"
+
 	// fireAndForgetArchiveDelay is the delay before archiving fire-and-forget issues (issues without follow-up).
 	// This short delay helps handle alert spam situations where multiple alerts arrive in quick succession.
 	fireAndForgetArchiveDelay = 30 * time.Second
@@ -199,7 +204,15 @@ func (issue *Issue) GetCorrelationID() string {
 	return issue.CorrelationID
 }
 
+// CurrentPostID returns the ID of the current Slack post, or an empty string if the issue has no post.
+//
+// [PostIDInvalidChannel] is not a post, and gives an empty string. Databases may require post IDs to be unique in a
+// channel, so returning the placeholder would make it impossible to save more than one issue with it.
 func (issue *Issue) CurrentPostID() string {
+	if issue.SlackPostID == PostIDInvalidChannel {
+		return ""
+	}
+
 	return issue.SlackPostID
 }
 

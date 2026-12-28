@@ -145,7 +145,7 @@ func hashJSON(v any) (string, error) {
 //   - Footer-only changes are throttled by the max throttle duration, measured from the last post update.
 func (c *Client) throttleUpdate(issue *models.Issue, action models.SlackAction) (updateTier, bool) {
 	if !issue.HasSlackPost() ||
-		issue.SlackPostID == PostIDInvalidChannel ||
+		issue.SlackPostID == models.PostIDInvalidChannel ||
 		action != issue.SlackPostLastAction ||
 		issue.SlackPostFingerprint.IsZero() ||
 		issue.LastAlertHasActiveMentions() {

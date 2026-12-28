@@ -24,11 +24,6 @@ import (
 	"github.com/slackmgr/types"
 )
 
-const (
-	// PostIDInvalidChannel represents the post ID for issues with invalid channel ID
-	PostIDInvalidChannel = "INVALID_CHANNEL_ID"
-)
-
 // Slack limits for message blocks. Slack rejects the whole message if one of them is exceeded.
 const (
 	maxHeaderTextLength = 150
@@ -528,7 +523,7 @@ func (c *Client) Delete(ctx context.Context, issue *models.Issue, reason string,
 		return ErrPendingPostUnresolved
 	}
 
-	if !issue.HasSlackPost() || issue.SlackPostID == PostIDInvalidChannel {
+	if !issue.HasSlackPost() || issue.SlackPostID == models.PostIDInvalidChannel {
 		issue.RegisterSlackPostDeleted()
 		return nil
 	}
@@ -594,7 +589,7 @@ func (c *Client) Delete(ctx context.Context, issue *models.Issue, reason string,
 // longer available are ignored. Rate limits are never waited for (see [internal.SlackAPIClient.ChatUpdateMessageNoWait]).
 // Other errors are returned, and the post keeps its buttons.
 func (c *Client) RemoveArchivedButtons(ctx context.Context, issue *models.Issue) error {
-	if !issue.Archived || !issue.HasSlackPost() || issue.HasPendingSlackPost() || issue.SlackPostID == PostIDInvalidChannel || issue.IsEmojiTerminated {
+	if !issue.Archived || !issue.HasSlackPost() || issue.HasPendingSlackPost() || issue.SlackPostID == models.PostIDInvalidChannel || issue.IsEmojiTerminated {
 		return nil
 	}
 
@@ -626,7 +621,7 @@ func (c *Client) RemoveArchivedButtons(ctx context.Context, issue *models.Issue)
 }
 
 func (c *Client) DeletePost(ctx context.Context, channelID, ts string) error {
-	if ts == PostIDInvalidChannel {
+	if ts == models.PostIDInvalidChannel {
 		return nil
 	}
 
@@ -824,8 +819,8 @@ func (c *Client) GetChannelName(ctx context.Context, channelID string) string {
 }
 
 func (c *Client) createOrUpdate(ctx context.Context, issue *models.Issue, reason string, action models.SlackAction) error {
-	if issue.SlackPostID == PostIDInvalidChannel {
-		issue.RegisterSlackPostCreatedOrUpdated(PostIDInvalidChannel, action, models.SlackPostFingerprint{})
+	if issue.SlackPostID == models.PostIDInvalidChannel {
+		issue.RegisterSlackPostCreatedOrUpdated(models.PostIDInvalidChannel, action, models.SlackPostFingerprint{})
 		return nil
 	}
 
@@ -946,7 +941,7 @@ func handlePermanentPostError(logger types.Logger, issue *models.Issue, action m
 		// Channel not found, archived, inactive or otherwise not accepting posts.
 		// Log error and use dummy post ID to avoid further updates on this issue.
 		logger.Errorf("Failed to %s Slack post (channel unavailable): %s", op, err)
-		issue.RegisterSlackPostCreatedOrUpdated(PostIDInvalidChannel, action, models.SlackPostFingerprint{})
+		issue.RegisterSlackPostCreatedOrUpdated(models.PostIDInvalidChannel, action, models.SlackPostFingerprint{})
 	case internal.SlackErrorClassMessageUnavailable:
 		// Message not found or can no longer be edited (update only).
 		// Log info and reset post ID, so that a new post is created.

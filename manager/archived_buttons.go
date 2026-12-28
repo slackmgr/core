@@ -8,7 +8,6 @@ import (
 
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/core/internal/models"
-	"github.com/slackmgr/core/manager/internal/slack"
 	"github.com/slackmgr/types"
 )
 
@@ -81,7 +80,7 @@ func (c *channelManager) sendRemoveArchivedButtonsCommand(ctx context.Context, i
 // again, up to [maxArchivedButtonsAttempts] attempts. If all attempts fail, the post keeps its buttons, which reply
 // that the issue is archived when clicked.
 func (c *channelManager) removeArchivedButtons(ctx context.Context, issue *models.Issue, cmd *models.Command, logger types.Logger) (bool, error) {
-	if !issue.Archived || issue.SlackPostID == slack.PostIDInvalidChannel {
+	if !issue.Archived || issue.SlackPostID == models.PostIDInvalidChannel {
 		logger.Debug("Ignoring remove archived buttons command for issue that is not archived, or has no Slack post")
 		return false, nil
 	}

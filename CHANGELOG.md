@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Only one issue could be saved per channel that does not accept posts (e.g. an archived channel) when using the Postgres plugin, since all such issues had the same placeholder Slack post ID. New alerts were retried over and over, and no issues in the channel were updated or archived. The placeholder is no longer exposed as a post ID to the database
+
 ## [0.48.0] - 2026-12-23
 
 ### Added

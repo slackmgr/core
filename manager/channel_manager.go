@@ -870,7 +870,7 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 			err := c.registerIssueAsArchived(ctx, issue)
 
 			// The issue is archived (and saved as such below) even if registerIssueAsArchived failed.
-			if issue.HasArchivedWebhookButtons() && issue.SlackPostID != slack.PostIDInvalidChannel {
+			if issue.HasArchivedWebhookButtons() && issue.SlackPostID != models.PostIDInvalidChannel {
 				archivedWithButtons = append(archivedWithButtons, issue)
 			}
 

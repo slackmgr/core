@@ -188,6 +188,23 @@ func TestIssue_CurrentPostID(t *testing.T) {
 
 	issue := &Issue{SlackPostID: "1234567890.123456"}
 	assert.Equal(t, "1234567890.123456", issue.CurrentPostID())
+
+	issue = &Issue{}
+	assert.Empty(t, issue.CurrentPostID())
+}
+
+// The placeholder is shared by all issues in an unavailable channel, so it must not be exposed as a post ID (which
+// databases may require to be unique), but it must still be kept in the stored issue.
+func TestIssue_CurrentPostID_InvalidChannel(t *testing.T) {
+	t.Parallel()
+
+	issue := &Issue{SlackPostID: PostIDInvalidChannel, LastAlert: &Alert{}}
+	assert.Empty(t, issue.CurrentPostID())
+	assert.True(t, issue.HasSlackPost())
+
+	body, err := issue.MarshalJSON()
+	require.NoError(t, err)
+	assert.Contains(t, string(body), `"slackPostId":"INVALID_CHANNEL_ID"`)
 }
 
 func TestIssue_FollowUpEnabled(t *testing.T) {

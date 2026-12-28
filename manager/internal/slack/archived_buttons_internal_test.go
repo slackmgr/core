@@ -86,7 +86,7 @@ func TestClient_RemoveArchivedButtons(t *testing.T) {
 		{name: "not archived", mutate: func(issue *models.Issue) { issue.Archived = false }},
 		{name: "no Slack post", mutate: func(issue *models.Issue) { issue.SlackPostID = "" }},
 		{name: "pending Slack post", mutate: func(issue *models.Issue) { issue.SlackPostPendingSince = time.Now() }},
-		{name: "invalid channel", mutate: func(issue *models.Issue) { issue.SlackPostID = PostIDInvalidChannel }},
+		{name: "invalid channel", mutate: func(issue *models.Issue) { issue.SlackPostID = models.PostIDInvalidChannel }},
 		{name: "terminated by emoji", mutate: func(issue *models.Issue) { issue.IsEmojiTerminated = true }},
 	}
 
