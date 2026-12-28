@@ -676,7 +676,6 @@ The [`slackmgr/plugins`](https://github.com/slackmgr/plugins) repository provide
 | Plugin | Module | Provides |
 |--------|--------|----------|
 | [postgres](https://github.com/slackmgr/plugins/tree/main/postgres) | `github.com/slackmgr/plugins/postgres` | PostgreSQL storage backend (`types.DB`) |
-| [dynamodb](https://github.com/slackmgr/plugins/tree/main/dynamodb) | `github.com/slackmgr/plugins/dynamodb` | AWS DynamoDB storage backend (`types.DB`) |
 | [sqs](https://github.com/slackmgr/plugins/tree/main/sqs) | `github.com/slackmgr/plugins/sqs` | AWS SQS queue consumer and webhook handler |
 | [pubsub](https://github.com/slackmgr/plugins/tree/main/pubsub) | `github.com/slackmgr/plugins/pubsub` | Google Cloud Pub/Sub queue consumer and webhook handler |
 | [oidc](https://github.com/slackmgr/plugins/tree/main/oidc) | `github.com/slackmgr/plugins/oidc` | OIDC/OAuth2 access token authentication (`types.Authenticator`) |
