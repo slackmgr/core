@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.1] - 2026-12-28
+
 ### Fixed
 - Only one issue could be saved per channel that does not accept posts (e.g. an archived channel) when using the Postgres plugin, since all such issues had the same placeholder Slack post ID. New alerts were retried over and over, and no issues in the channel were updated or archived. The placeholder is no longer exposed as a post ID to the database
 
@@ -946,7 +948,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.48.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.48.1...HEAD
+[0.48.1]: https://github.com/slackmgr/core/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/slackmgr/core/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/slackmgr/core/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/slackmgr/core/compare/v0.45.0...v0.46.0
