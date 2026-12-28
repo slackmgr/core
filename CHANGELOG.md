@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.2] - 2026-12-28
+
+### Changed
+- Bump `github.com/slackmgr/types` to v0.25.0 (removes `dbtests`, documents the requirements for `DB` implementations)
+
 ## [0.48.1] - 2026-12-28
 
 ### Fixed
@@ -948,7 +953,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.48.1...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.48.2...HEAD
+[0.48.2]: https://github.com/slackmgr/core/compare/v0.48.1...v0.48.2
 [0.48.1]: https://github.com/slackmgr/core/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/slackmgr/core/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/slackmgr/core/compare/v0.46.0...v0.47.0
