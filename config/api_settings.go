@@ -18,7 +18,9 @@ const (
 	MaxRouteMatchCacheSize = 10000
 )
 
-var slackChannelIDRegex = regexp.MustCompile(`^[0-9a-zA-Z]{9,15}$`)
+// slackChannelIDRegex matches Slack channel IDs: C (public), G (private) or D (direct message), followed by uppercase
+// letters and digits. It rejects channel names, which are always lowercase.
+var slackChannelIDRegex = regexp.MustCompile(`^[CGD][A-Z0-9]{8,14}$`)
 
 // APISettings contains runtime configuration for the REST API server.
 //
@@ -257,6 +259,10 @@ func (s *APISettings) InitAndValidate(logger types.Logger) error {
 	ruleNames := make(map[string]struct{})
 
 	for i, r := range s.RoutingRules {
+		if r == nil {
+			return fmt.Errorf("rule[%d] cannot be null", i)
+		}
+
 		r.Name = strings.TrimSpace(r.Name)
 
 		if r.Name == "" {

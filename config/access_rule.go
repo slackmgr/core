@@ -55,7 +55,7 @@ type AccessRule struct {
 	Principals []string `json:"principals" mapstructure:"principals" yaml:"principals"`
 
 	// Channels lists the Slack channel IDs (not names) that the principals may send alerts to. "*" allows all
-	// channels. Channel IDs are case-insensitive. At least one entry is required.
+	// channels. Channel IDs must be uppercase, as in Slack. At least one entry is required.
 	Channels []string `json:"channels" mapstructure:"channels" yaml:"channels"`
 }
 
@@ -173,7 +173,7 @@ func (r *AccessRule) init() error {
 	}
 
 	for j, c := range r.Channels {
-		c = strings.ToUpper(strings.TrimSpace(c))
+		c = strings.TrimSpace(c)
 
 		if c != accessRuleWildcard && !slackChannelIDRegex.MatchString(c) {
 			return fmt.Errorf("channels[%d] %q is not a valid Slack channel ID or %q", j, c, accessRuleWildcard)

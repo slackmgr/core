@@ -24,7 +24,7 @@ func TestAPISettings_InitAndValidate_AccessRules(t *testing.T) {
 		{name: "invalid default", defaultAccess: "block", wantErr: `defaultChannelAccess must be "allow" or "deny"`},
 		{name: "valid rules", rules: []*config.AccessRule{
 			{Name: "a", Principals: []string{"alertmanager", "team-a-*", "*"}, Channels: []string{"C1234567890", "*"}},
-			{Name: "b", Principals: []string{"x"}, Channels: []string{"c1234567890"}},
+			{Name: "b", Principals: []string{"x"}, Channels: []string{"C1234567890"}},
 		}, wantDefault: config.ChannelAccessAllow},
 		{name: "nil rule", rules: []*config.AccessRule{nil}, wantErr: "accessRules[0] cannot be null"},
 		{name: "empty name", rules: []*config.AccessRule{{Name: " ", Principals: []string{"a"}, Channels: []string{"*"}}}, wantErr: "accessRules[0] is invalid: name cannot be empty"},
@@ -37,7 +37,7 @@ func TestAPISettings_InitAndValidate_AccessRules(t *testing.T) {
 		{name: "wildcard in the middle", rules: []*config.AccessRule{{Name: "a", Principals: []string{"team-*-prod"}, Channels: []string{"*"}}}, wantErr: `principals[0] "team-*-prod" can only have '*' at the end`},
 		{name: "double wildcard", rules: []*config.AccessRule{{Name: "a", Principals: []string{"**"}, Channels: []string{"*"}}}, wantErr: "can only have '*' at the end"},
 		{name: "no channels", rules: []*config.AccessRule{{Name: "a", Principals: []string{"a"}}}, wantErr: "channels cannot be empty"},
-		{name: "channel name", rules: []*config.AccessRule{{Name: "a", Principals: []string{"a"}, Channels: []string{"alerts-team-a"}}}, wantErr: `channels[0] "ALERTS-TEAM-A" is not a valid Slack channel ID or "*"`},
+		{name: "channel name", rules: []*config.AccessRule{{Name: "a", Principals: []string{"a"}, Channels: []string{"alerts-team-a"}}}, wantErr: `channels[0] "alerts-team-a" is not a valid Slack channel ID or "*"`},
 		{name: "empty channel", rules: []*config.AccessRule{{Name: "a", Principals: []string{"a"}, Channels: []string{""}}}, wantErr: "channels[0]"},
 	}
 
@@ -65,7 +65,7 @@ func TestAPISettings_InitAndValidate_NormalizesAccessRules(t *testing.T) {
 	t.Parallel()
 
 	settings := &config.APISettings{AccessRules: []*config.AccessRule{
-		{Name: " a ", Description: " desc ", Principals: []string{" p "}, Channels: []string{" c1234567890 ", " * "}},
+		{Name: " a ", Description: " desc ", Principals: []string{" p "}, Channels: []string{" C1234567890 ", " * "}},
 	}}
 
 	require.NoError(t, settings.InitAndValidate(&mockLogger{}))

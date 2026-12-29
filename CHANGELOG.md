@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `config.ParseAPISettings`: parses and validates a YAML file with API settings. It rejects unknown and duplicate fields, values that are not text, missing values and multiple YAML documents. Applications should use it instead of decoding the file themselves
+- `APISettings.Warnings`: describes settings that are valid, but probably not intended
+- `check-routing` command: validates an API settings file with the same rules, and shows how its routing differs from another version
+
+### Changed
+- **Breaking:** channel IDs in the API settings (routing rules, routes, fallback and access rules) must start with `C`, `G` or `D`, and have only uppercase letters and digits. Channel names such as `mycompliance`, and channel IDs in lowercase, were accepted before
+
+### Fixed
+- `APISettings.InitAndValidate` no longer panics if a routing rule is null
+
 ## [0.49.0] - 2026-12-29
 
 ### Added

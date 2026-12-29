@@ -91,6 +91,20 @@ routes:
 
 Versions before v0.48.0 ignore the routes format. When downgrading, change the settings back to `routingRules` first.
 
+#### Checking a Settings File
+
+Load the settings file with `config.ParseAPISettings`. It rejects what a general configuration library ignores or converts, such as misspelled fields, unquoted numbers and a second YAML document, and then validates the settings.
+
+The `check-routing` command uses the same function, so it accepts and rejects the same files as an application that does. Run it before a change is deployed, with the version of `core` that the application uses:
+
+```bash
+go run github.com/slackmgr/core/cmd/check-routing@<version> -strict -old current.yaml new.yaml
+```
+
+- It also gives warnings for settings that are valid, but probably wrong: a misspelled strict alert type, routes without an owner or a default channel, a channel shared by different owners, keys that never match, no `keySeparators`, and more (`APISettings.Warnings`). With `-strict`, warnings make it fail
+- With `-old`, it lists the route keys that change channel or owner. It tests variants of every pattern in both files, and the route keys in an optional file (`-keys`). Differences do not make it fail
+- It cannot tell if a Slack channel exists, or if it is the right one
+
 ### Alert Routing to Single Users
 
 An alert can also be sent to a single Slack user, as a direct message from the app, with a **recipient key** (`recipientKey`). The key is opaque to Slack Manager: a pluggable recipient resolver in the host application (`Server.WithRecipientResolver`, implementing `types.RecipientResolver`) decides which user a key means, and whether the caller may send to that user. A typical resolver maps a service, owner or email in the key to a person, e.g. by looking it up in a service catalog.

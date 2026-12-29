@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **slack-manager** is a Go-based Slack bot/application that manages alerts and issues within Slack channels. It receives alerts from external monitoring systems (Prometheus, REST APIs), groups correlated alerts into "issues", and manages issue lifecycle through Slack reactions and interactions.
 
-The code in this repo has no `main.go` files; instead, it is structured as importable libraries for the API server and the Manager service. The system relies on concurrency patterns, message queues, and Slack's Socket Mode for real-time event handling.
+The code in this repo is structured as importable libraries for the API server and the Manager service, which have no `main.go` here. The only command is `cmd/check-routing`, which validates API settings files. The system relies on concurrency patterns, message queues, and Slack's Socket Mode for real-time event handling.
 
 ## Build and Test Commands
 
@@ -155,7 +155,7 @@ Slack Events ──────────────────────�
 
 ### Key Abstractions
 
-Both services are designed as importable libraries (no `main.go` in repo):
+Both services are designed as importable libraries (their `main.go` is in the host application):
 
 ```go
 // API Server
@@ -178,6 +178,7 @@ manager.Run(ctx)
 - `storage/` - Types shared by the manager and the database: `Issue`, `MoveMapping`, `ChannelProcessingState`, the insights events, queries and interfaces, and `InMemoryDB`
 - `postgres/` - The PostgreSQL implementation of `manager.DB`, see `postgres/CLAUDE.md`
 - `config/` - Configuration structures for API and Manager
+- `cmd/check-routing/` - Command that validates an API settings file and compares its routing with another version. It must have no validation rules of its own: what is rejected belongs in `config.ParseAPISettings` or `APISettings.InitAndValidate`, so that applications reject the same files, and what is only suspicious in `APISettings.Warnings`
 - `internal/` - Shared internal utilities (cache, encryption, channel summary, low-level Slack API wrapper)
 
 ## Key Dependencies
