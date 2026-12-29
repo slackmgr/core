@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-29
+
 ### Added
 - `postgres` package: the PostgreSQL database, moved from `github.com/slackmgr/plugins/postgres`. Options, tables and data are the same as in v0.11.1, and there are no new migrations
 - `storage` package: the types shared by the manager and the database, and `InMemoryDB`, moved from `github.com/slackmgr/types`
@@ -975,7 +977,8 @@ Migration of host applications (alert clients are not affected):
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.48.2...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.49.0...HEAD
+[0.49.0]: https://github.com/slackmgr/core/compare/v0.48.2...v0.49.0
 [0.48.2]: https://github.com/slackmgr/core/compare/v0.48.1...v0.48.2
 [0.48.1]: https://github.com/slackmgr/core/compare/v0.48.0...v0.48.1
 [0.48.0]: https://github.com/slackmgr/core/compare/v0.47.0...v0.48.0
