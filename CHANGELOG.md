@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `postgres` package: the PostgreSQL database, moved from `github.com/slackmgr/plugins/postgres`. Options, tables and data are the same as in v0.11.1, and there are no new migrations
+- `storage` package: the types shared by the manager and the database, and `InMemoryDB`, moved from `github.com/slackmgr/types`
+
+### Changed
+- **Breaking:** the database interface is now `manager.DB`, moved from `types.DB`. It no longer has `Init` and `DropAllData`, which the manager never called: the host application calls them on the database client
+- **Breaking:** `insights.NewFromDB` and `insights.WithDB` accept the new interface `insights.IssueReader`, which all databases implement
+- **Breaking:** requires `github.com/slackmgr/types` v0.26.0
+
+Migration of host applications (alert clients are not affected):
+
+| Before | After |
+|---|---|
+| `github.com/slackmgr/plugins/postgres` | `github.com/slackmgr/core/postgres` (remove the plugin from `go.mod`, it does not work with this version) |
+| `types.DB` | `manager.DB` |
+| `types.InMemoryDB`, `types.NewInMemoryDB` | `storage.InMemoryDB`, `storage.NewInMemoryDB` |
+| `types.Issue`, `types.MoveMapping`, `types.ChannelProcessingState` | `storage.Issue`, `storage.MoveMapping`, `storage.ChannelProcessingState` |
+| `types.Insights*`, `types.ErrInsights*`, `types.MaxInsights*`, `types.DefaultInsightsPageSize` | The same names in `storage` |
+| `db.Init(...)` on a `types.DB` variable | Call it on the client (`*postgres.Client`) |
+
+`storage` is `github.com/slackmgr/core/storage`. Upgrade `core` and `types` in the same change.
+
 ## [0.48.2] - 2026-12-28
 
 ### Changed

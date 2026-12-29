@@ -5,11 +5,11 @@ import (
 
 	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/internal/models"
-	"github.com/slackmgr/types"
+	"github.com/slackmgr/core/storage"
 )
 
 // recordAlert records an alert outcome event, if insights are enabled.
-func (c *channelManager) recordAlert(alert *models.Alert, eventType types.InsightsEventType, reason string) {
+func (c *channelManager) recordAlert(alert *models.Alert, eventType storage.InsightsEventType, reason string) {
 	if !c.insights.Enabled() || eventType == "" {
 		return
 	}
@@ -23,22 +23,22 @@ func (c *channelManager) recordCommand(cmd *models.Command, issue *models.Issue,
 		return
 	}
 
-	eventType := types.InsightsEventCommandExecuted
+	eventType := storage.InsightsEventCommandExecuted
 
 	switch {
 	case cmdErr != nil:
-		eventType = types.InsightsEventCommandFailed
+		eventType = storage.InsightsEventCommandFailed
 	case skipped:
-		eventType = types.InsightsEventCommandSkipped
+		eventType = storage.InsightsEventCommandSkipped
 	}
 
-	var e types.InsightsEvent
+	var e storage.InsightsEvent
 
 	if issue != nil && issue.LastAlert != nil {
 		e = issue.InsightsEvent(eventType, string(cmd.Action))
 		e.ChannelID = c.channelID
 	} else {
-		e = types.InsightsEvent{Type: eventType, Reason: string(cmd.Action), ChannelID: c.channelID}
+		e = storage.InsightsEvent{Type: eventType, Reason: string(cmd.Action), ChannelID: c.channelID}
 	}
 
 	e.ActorID = cmd.UserID
@@ -59,9 +59,9 @@ func (c *channelManager) recordResolveTransition(issue *models.Issue, wasResolve
 		return
 	}
 
-	eventType := types.InsightsEventIssueResolved
+	eventType := storage.InsightsEventIssueResolved
 	if !isResolved {
-		eventType = types.InsightsEventIssueReopened
+		eventType = storage.InsightsEventIssueReopened
 	}
 
 	e := issue.InsightsEvent(eventType, reason)
@@ -150,19 +150,19 @@ func (c *channelManager) recordChannelStats(now time.Time, prev channelStatsPrev
 		return
 	}
 
-	e := types.InsightsEvent{
+	e := storage.InsightsEvent{
 		Time:      now,
-		Type:      types.InsightsEventChannelStats,
+		Type:      storage.InsightsEventChannelStats,
 		ChannelID: c.channelID,
 		Count:     open,
 		Detail:    c.slackChannelName,
 		Values: map[string]float64{
-			types.InsightsValueOpen:         float64(open),
-			types.InsightsValueAlerting:     float64(alerting),
-			types.InsightsValueResolved:     float64(resolved),
-			types.InsightsValueMuted:        float64(muted),
-			types.InsightsValueInvestigated: float64(investigated),
-			types.InsightsValueEscalated:    float64(escalated),
+			storage.InsightsValueOpen:         float64(open),
+			storage.InsightsValueAlerting:     float64(alerting),
+			storage.InsightsValueResolved:     float64(resolved),
+			storage.InsightsValueMuted:        float64(muted),
+			storage.InsightsValueInvestigated: float64(investigated),
+			storage.InsightsValueEscalated:    float64(escalated),
 		},
 	}
 

@@ -56,7 +56,7 @@ const (
 // InsightsConfig controls recording of insights events (see the insights package).
 //
 // Insights are recorded only when an insights sink is available: either discovered from the database
-// (a DB implementing types.InsightsSinkProvider that returns a non-nil sink) or set explicitly by the host.
+// (a DB implementing storage.InsightsSinkProvider that returns a non-nil sink) or set explicitly by the host.
 // Recording never blocks or slows down alert processing: events are buffered in memory and written in
 // batches by a background goroutine, and are dropped (and counted in metrics) if the buffer is full.
 //

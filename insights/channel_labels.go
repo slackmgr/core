@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/slackmgr/types"
+	"github.com/slackmgr/core/storage"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -24,7 +24,7 @@ const (
 )
 
 // ChannelLabel is the latest known label of a channel, from its channel snapshots
-// ([types.InsightsEventChannelStats]). It names channels that no longer have open issues, and direct messages,
+// ([storage.InsightsEventChannelStats]). It names channels that no longer have open issues, and direct messages,
 // which have no name.
 type ChannelLabel struct {
 	ChannelID string `json:"channelId"`
@@ -117,9 +117,9 @@ func (s *Service) snapshotChannels(ctx context.Context, f Filter) ([]string, err
 		return channelIDs, nil
 	}
 
-	rows, err := s.count(ctx, &types.InsightsCountQuery{
-		InsightsFilter:   withTypes(f.toTypes(), types.InsightsEventChannelStats),
-		InsightsGrouping: types.InsightsGrouping{GroupBy: []types.InsightsDimension{types.InsightsDimensionChannel}},
+	rows, err := s.count(ctx, &storage.InsightsCountQuery{
+		InsightsFilter:   withTypes(f.toTypes(), storage.InsightsEventChannelStats),
+		InsightsGrouping: storage.InsightsGrouping{GroupBy: []storage.InsightsDimension{storage.InsightsDimensionChannel}},
 	})
 	if err != nil {
 		return nil, err
@@ -139,12 +139,12 @@ func (s *Service) snapshotChannels(ctx context.Context, f Filter) ([]string, err
 // channelLabel returns the label of a channel from its latest snapshots in the filter time range, or nil if it has
 // none. The latest snapshot with a label wins; without one, the label of the latest snapshot is used.
 func (s *Service) channelLabel(ctx context.Context, f Filter, channelID string) (*ChannelLabel, error) {
-	page, err := s.Events(ctx, &types.InsightsListQuery{
-		InsightsFilter: types.InsightsFilter{
+	page, err := s.Events(ctx, &storage.InsightsListQuery{
+		InsightsFilter: storage.InsightsFilter{
 			From:       f.From,
 			To:         f.To,
 			ChannelIDs: []string{channelID},
-			Types:      []types.InsightsEventType{types.InsightsEventChannelStats},
+			Types:      []storage.InsightsEventType{storage.InsightsEventChannelStats},
 		},
 		Limit:      channelLabelsScan,
 		Descending: true,

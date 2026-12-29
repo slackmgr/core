@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -63,7 +64,7 @@ func (m *recordingMetrics) get(name string, labels ...string) float64 {
 // recordingSink stores written events. Its behaviour can be customised per call with fn.
 type recordingSink struct {
 	mu      sync.Mutex
-	events  []types.InsightsEvent
+	events  []storage.InsightsEvent
 	batches []int
 	calls   atomic.Int32
 
@@ -71,7 +72,7 @@ type recordingSink struct {
 	fn func(ctx context.Context, call int32) error
 }
 
-func (s *recordingSink) WriteInsightsEvents(ctx context.Context, events []types.InsightsEvent) error {
+func (s *recordingSink) WriteInsightsEvents(ctx context.Context, events []storage.InsightsEvent) error {
 	call := s.calls.Add(1)
 
 	if s.fn != nil {
@@ -89,15 +90,15 @@ func (s *recordingSink) WriteInsightsEvents(ctx context.Context, events []types.
 	return nil
 }
 
-func (s *recordingSink) written() []types.InsightsEvent {
+func (s *recordingSink) written() []storage.InsightsEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return append([]types.InsightsEvent(nil), s.events...)
+	return append([]storage.InsightsEvent(nil), s.events...)
 }
 
 // countType returns the number of written events of type t, and the sum of their counts.
-func (s *recordingSink) countType(t types.InsightsEventType) (int, int) {
+func (s *recordingSink) countType(t storage.InsightsEventType) (int, int) {
 	n, sum := 0, 0
 
 	for _, e := range s.written() {
@@ -110,8 +111,8 @@ func (s *recordingSink) countType(t types.InsightsEventType) (int, int) {
 	return n, sum
 }
 
-func event(i int) types.InsightsEvent {
-	return types.InsightsEvent{Type: types.InsightsEventAlertGrouped, ChannelID: "C1", Count: i}
+func event(i int) storage.InsightsEvent {
+	return storage.InsightsEvent{Type: storage.InsightsEventAlertGrouped, ChannelID: "C1", Count: i}
 }
 
 func fastOptions(extra ...RecorderOption) []RecorderOption {
@@ -164,7 +165,7 @@ func TestRecorder_WritesInBatches(t *testing.T) {
 	}
 
 	assert.InDelta(t, 7.0, metrics.get(eventsWrittenTotalMetric), 0)
-	n, _ := sink.countType(types.InsightsEventGap)
+	n, _ := sink.countType(storage.InsightsEventGap)
 	assert.Zero(t, n, "no gap event when nothing was lost")
 }
 
@@ -176,14 +177,14 @@ func TestRecorder_NormalizesEvents(t *testing.T) {
 	r.Start()
 
 	ts := time.Date(2026, 1, 1, 12, 0, 0, 0, time.FixedZone("X", 3600))
-	r.Record(types.InsightsEvent{Time: ts, Type: types.InsightsEventIssueCreated, Detail: strings.Repeat("d", 500)})
+	r.Record(storage.InsightsEvent{Time: ts, Type: storage.InsightsEventIssueCreated, Detail: strings.Repeat("d", 500)})
 	r.Shutdown(time.Second)
 
 	written := sink.written()
 	require.Len(t, written, 1)
 	assert.True(t, written[0].Time.Equal(ts))
 	assert.Equal(t, time.UTC, written[0].Time.Location())
-	assert.Len(t, written[0].Detail, types.InsightsMaxDetailLen)
+	assert.Len(t, written[0].Detail, storage.InsightsMaxDetailLen)
 }
 
 // TestRecorder_SlowSinkNeverBlocksRecord proves that a sink that never returns cannot slow down the caller.
@@ -251,13 +252,13 @@ func TestRecorder_FailingSink(t *testing.T) {
 	r.Record(event(100))
 
 	require.Eventually(t, func() bool {
-		n, _ := sink.countType(types.InsightsEventAlertGrouped)
+		n, _ := sink.countType(storage.InsightsEventAlertGrouped)
 		return n == 1
 	}, 2*time.Second, time.Millisecond)
 
 	r.Shutdown(time.Second)
 
-	n, lost := sink.countType(types.InsightsEventGap)
+	n, lost := sink.countType(storage.InsightsEventGap)
 	assert.Equal(t, 1, n, "one gap event after recovery")
 	assert.InDelta(t, metrics.get(eventsDroppedTotalMetric, dropReasonWriteError), float64(lost), 0, "gap event reports all lost events")
 	assert.Equal(t, int32(1), logger.errors.Load(), "errors are rate-limited")
@@ -282,13 +283,13 @@ func TestRecorder_PanickingSink(t *testing.T) {
 
 	r.Record(event(2))
 	require.Eventually(t, func() bool {
-		n, _ := sink.countType(types.InsightsEventAlertGrouped)
+		n, _ := sink.countType(storage.InsightsEventAlertGrouped)
 		return n == 1
 	}, 2*time.Second, time.Millisecond)
 
 	r.Shutdown(time.Second)
 
-	n, lost := sink.countType(types.InsightsEventGap)
+	n, lost := sink.countType(storage.InsightsEventGap)
 	assert.Equal(t, 1, n)
 	assert.Equal(t, 1, lost)
 }
@@ -311,10 +312,10 @@ func TestRecorder_FullBuffer(t *testing.T) {
 	r.Start()
 	r.Shutdown(time.Second)
 
-	n, _ := sink.countType(types.InsightsEventAlertGrouped)
+	n, _ := sink.countType(storage.InsightsEventAlertGrouped)
 	assert.Equal(t, 5, n)
 
-	gaps, lost := sink.countType(types.InsightsEventGap)
+	gaps, lost := sink.countType(storage.InsightsEventGap)
 	assert.Equal(t, 1, gaps)
 	assert.Equal(t, 3, lost)
 	assert.InDelta(t, 3.0, metrics.get(eventsDroppedTotalMetric, dropReasonBufferFull), 0)
@@ -427,7 +428,7 @@ func TestRateLimitedLogger(t *testing.T) {
 
 func BenchmarkRecorder_Record(b *testing.B) {
 	r := NewRecorder(&recordingSink{}, nil, nil, WithBufferSize(1))
-	e := types.InsightsEvent{Time: time.Now(), Type: types.InsightsEventAlertGrouped, ChannelID: "C1", IssueID: "i", CorrelationID: "c"}
+	e := storage.InsightsEvent{Time: time.Now(), Type: storage.InsightsEventAlertGrouped, ChannelID: "C1", IssueID: "i", CorrelationID: "c"}
 
 	b.ReportAllocs()
 
@@ -438,7 +439,7 @@ func BenchmarkRecorder_Record(b *testing.B) {
 
 func TestRecorder_RecordDoesNotAllocate(t *testing.T) {
 	r := NewRecorder(&recordingSink{}, nil, nil, WithBufferSize(1))
-	e := types.InsightsEvent{Time: time.Now(), Type: types.InsightsEventAlertGrouped, ChannelID: "C1"}
+	e := storage.InsightsEvent{Time: time.Now(), Type: storage.InsightsEventAlertGrouped, ChannelID: "C1"}
 
 	allocs := testing.AllocsPerRun(1000, func() { r.Record(e) })
 	assert.Zero(t, allocs)

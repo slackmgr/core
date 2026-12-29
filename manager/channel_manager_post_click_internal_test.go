@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,11 +22,11 @@ type postClickStubDB struct {
 	saved []*models.Issue
 }
 
-func (d *postClickStubDB) SaveIssue(ctx context.Context, issue types.Issue) error {
+func (d *postClickStubDB) SaveIssue(ctx context.Context, issue storage.Issue) error {
 	return d.SaveIssues(ctx, issue)
 }
 
-func (d *postClickStubDB) SaveIssues(_ context.Context, issues ...types.Issue) error {
+func (d *postClickStubDB) SaveIssues(_ context.Context, issues ...storage.Issue) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 

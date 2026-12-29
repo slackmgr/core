@@ -29,6 +29,7 @@ import (
 	"github.com/slackmgr/core/insights"
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"golang.org/x/sync/errgroup"
 )
@@ -96,7 +97,7 @@ type Server struct {
 	cfg                 *config.APIConfig
 	defaultPretty       bool
 	hooks               Hooks
-	insightsSink        types.InsightsSink
+	insightsSink        storage.InsightsSink
 	insights            *insights.Recorder
 	apiKeyAuth          bool
 	authenticator       types.Authenticator
@@ -197,7 +198,7 @@ func (s *Server) WithSettings(settings *config.APISettings) *Server {
 // Passing nil is a no-op.
 //
 // Insights recording never blocks or slows down request handling; see the insights package for details.
-func (s *Server) WithInsightsSink(sink types.InsightsSink) *Server {
+func (s *Server) WithInsightsSink(sink storage.InsightsSink) *Server {
 	if sink == nil {
 		return s
 	}

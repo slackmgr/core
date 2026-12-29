@@ -11,25 +11,26 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// fakeReader is a types.InsightsReader returning canned results and recording queries.
+// fakeReader is a storage.InsightsReader returning canned results and recording queries.
 type fakeReader struct {
-	countFn func(q *types.InsightsCountQuery) []*types.InsightsCountRow
-	statsFn func(q *types.InsightsStatsQuery) []*types.InsightsStatsRow
-	listFn  func(q *types.InsightsListQuery) *types.InsightsEventPage
+	countFn func(q *storage.InsightsCountQuery) []*storage.InsightsCountRow
+	statsFn func(q *storage.InsightsStatsQuery) []*storage.InsightsStatsRow
+	listFn  func(q *storage.InsightsListQuery) *storage.InsightsEventPage
 	issues  map[string]json.RawMessage
 	err     error
 
-	countQueries []*types.InsightsCountQuery
-	statsQueries []*types.InsightsStatsQuery
+	countQueries []*storage.InsightsCountQuery
+	statsQueries []*storage.InsightsStatsQuery
 	loads        atomic.Int32
 }
 
-func (f *fakeReader) CountInsightsEvents(_ context.Context, q *types.InsightsCountQuery) ([]*types.InsightsCountRow, error) {
+func (f *fakeReader) CountInsightsEvents(_ context.Context, q *storage.InsightsCountQuery) ([]*storage.InsightsCountRow, error) {
 	f.countQueries = append(f.countQueries, q)
 	if f.err != nil {
 		return nil, f.err
@@ -42,7 +43,7 @@ func (f *fakeReader) CountInsightsEvents(_ context.Context, q *types.InsightsCou
 	return f.countFn(q), nil
 }
 
-func (f *fakeReader) InsightsValueStats(_ context.Context, q *types.InsightsStatsQuery) ([]*types.InsightsStatsRow, error) {
+func (f *fakeReader) InsightsValueStats(_ context.Context, q *storage.InsightsStatsQuery) ([]*storage.InsightsStatsRow, error) {
 	f.statsQueries = append(f.statsQueries, q)
 	if f.err != nil {
 		return nil, f.err
@@ -55,13 +56,13 @@ func (f *fakeReader) InsightsValueStats(_ context.Context, q *types.InsightsStat
 	return f.statsFn(q), nil
 }
 
-func (f *fakeReader) ListInsightsEvents(_ context.Context, q *types.InsightsListQuery) (*types.InsightsEventPage, error) {
+func (f *fakeReader) ListInsightsEvents(_ context.Context, q *storage.InsightsListQuery) (*storage.InsightsEventPage, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 
 	if f.listFn == nil {
-		return &types.InsightsEventPage{}, nil
+		return &storage.InsightsEventPage{}, nil
 	}
 
 	return f.listFn(q), nil
@@ -86,8 +87,8 @@ func testFilter() Filter {
 	return Filter{From: testFrom, To: testTo, ChannelIDs: []string{"C1"}}
 }
 
-func row(t types.InsightsEventType, reason string, n int64) *types.InsightsCountRow {
-	return &types.InsightsCountRow{InsightsGroupKey: types.InsightsGroupKey{Type: t, Reason: reason}, Count: n}
+func row(t storage.InsightsEventType, reason string, n int64) *storage.InsightsCountRow {
+	return &storage.InsightsCountRow{InsightsGroupKey: storage.InsightsGroupKey{Type: t, Reason: reason}, Count: n}
 }
 
 func TestService_NotSupported(t *testing.T) {
@@ -100,71 +101,71 @@ func TestService_NotSupported(t *testing.T) {
 	assert.False(t, s.Supported())
 
 	_, err := s.Summary(ctx, f)
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
-	_, err = s.Series(ctx, SeriesQuery{Filter: f, Bucket: time.Hour, Metrics: []Metric{{Type: types.InsightsEventIssueCreated}}})
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
+	_, err = s.Series(ctx, SeriesQuery{Filter: f, Bucket: time.Hour, Metrics: []Metric{{Type: storage.InsightsEventIssueCreated}}})
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
 	_, err = s.OpenIssuesSeries(ctx, f, time.Hour)
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
 	_, err = s.AlertingIssuesSeries(ctx, f, time.Hour)
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
-	_, err = s.Breakdown(ctx, f, Metric{Type: types.InsightsEventIssueCreated}, types.InsightsDimensionRouteKey, 0)
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
+	_, err = s.Breakdown(ctx, f, Metric{Type: storage.InsightsEventIssueCreated}, storage.InsightsDimensionRouteKey, 0)
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
 	_, err = s.Lifecycle(ctx, f)
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
 	_, err = s.Flapping(ctx, f, 2, 0)
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
 	_, err = s.MoveFlows(ctx, f)
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
 	_, err = s.IssueTimeline(ctx, TimelineQuery{IssueID: "i"})
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
-	_, err = s.Events(ctx, &types.InsightsListQuery{})
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
+	_, err = s.Events(ctx, &storage.InsightsListQuery{})
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
 	_, err = s.CurrentState(ctx, CurrentStateQuery{})
-	require.ErrorIs(t, err, types.ErrInsightsNotSupported)
+	require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
 }
 
 func TestService_Summary(t *testing.T) {
 	t.Parallel()
 
 	reader := &fakeReader{
-		countFn: func(q *types.InsightsCountQuery) []*types.InsightsCountRow {
-			if q.Distinct == types.InsightsDimensionIssue {
-				return []*types.InsightsCountRow{{Count: 3}}
+		countFn: func(q *storage.InsightsCountQuery) []*storage.InsightsCountRow {
+			if q.Distinct == storage.InsightsDimensionIssue {
+				return []*storage.InsightsCountRow{{Count: 3}}
 			}
 
-			return []*types.InsightsCountRow{
-				row(types.InsightsEventAlertNewIssue, "", 5),
-				row(types.InsightsEventAlertFireAndForget, "", 3),
-				row(types.InsightsEventAlertGrouped, "", 7),
-				row(types.InsightsEventAlertIgnored, types.InsightsReasonNotNewer, 2),
-				row(types.InsightsEventAlertDropped, types.InsightsReasonInvalid, 1),
-				row(types.InsightsEventAlertRetried, types.InsightsReasonDBError, 4),
-				row(types.InsightsEventAlertQueued, "", 20),
-				row(types.InsightsEventAlertFiltered, types.InsightsReasonIgnoreTerm, 1),
-				row(types.InsightsEventAlertRejected, "rate_limited", 6),
-				row(types.InsightsEventIssueCreated, "", 5),
-				row(types.InsightsEventIssueUpdated, "", 7),
-				row(types.InsightsEventIssueResolved, types.InsightsReasonUser, 2),
-				row(types.InsightsEventIssueReopened, types.InsightsReasonAlert, 1),
-				row(types.InsightsEventIssueEscalated, "", 1),
-				row(types.InsightsEventIssueMoved, types.InsightsReasonEscalation, 1),
-				row(types.InsightsEventIssueArchived, types.InsightsReasonAutoResolved, 4),
-				row(types.InsightsEventCommandExecuted, "resolve_issue", 2),
-				row(types.InsightsEventCommandFailed, "resolve_issue", 1),
-				row(types.InsightsEventCommandSkipped, "mute_issue", 1),
-				row(types.InsightsEventWebhookSucceeded, "", 3),
-				row(types.InsightsEventWebhookFailed, "", 1),
-				row(types.InsightsEventSlackPostCreated, "alert", 5),
-				row(types.InsightsEventSlackPostUpdated, "alert", 9),
-				row(types.InsightsEventSlackPostDeleted, "", 2),
-				row(types.InsightsEventSlackPostThrottled, "alert", 8),
-				row(types.InsightsEventSlackPostFailed, types.InsightsReasonInvalidBlocks, 1),
-				row(types.InsightsEventChannelStats, "", 100),
+			return []*storage.InsightsCountRow{
+				row(storage.InsightsEventAlertNewIssue, "", 5),
+				row(storage.InsightsEventAlertFireAndForget, "", 3),
+				row(storage.InsightsEventAlertGrouped, "", 7),
+				row(storage.InsightsEventAlertIgnored, storage.InsightsReasonNotNewer, 2),
+				row(storage.InsightsEventAlertDropped, storage.InsightsReasonInvalid, 1),
+				row(storage.InsightsEventAlertRetried, storage.InsightsReasonDBError, 4),
+				row(storage.InsightsEventAlertQueued, "", 20),
+				row(storage.InsightsEventAlertFiltered, storage.InsightsReasonIgnoreTerm, 1),
+				row(storage.InsightsEventAlertRejected, "rate_limited", 6),
+				row(storage.InsightsEventIssueCreated, "", 5),
+				row(storage.InsightsEventIssueUpdated, "", 7),
+				row(storage.InsightsEventIssueResolved, storage.InsightsReasonUser, 2),
+				row(storage.InsightsEventIssueReopened, storage.InsightsReasonAlert, 1),
+				row(storage.InsightsEventIssueEscalated, "", 1),
+				row(storage.InsightsEventIssueMoved, storage.InsightsReasonEscalation, 1),
+				row(storage.InsightsEventIssueArchived, storage.InsightsReasonAutoResolved, 4),
+				row(storage.InsightsEventCommandExecuted, "resolve_issue", 2),
+				row(storage.InsightsEventCommandFailed, "resolve_issue", 1),
+				row(storage.InsightsEventCommandSkipped, "mute_issue", 1),
+				row(storage.InsightsEventWebhookSucceeded, "", 3),
+				row(storage.InsightsEventWebhookFailed, "", 1),
+				row(storage.InsightsEventSlackPostCreated, "alert", 5),
+				row(storage.InsightsEventSlackPostUpdated, "alert", 9),
+				row(storage.InsightsEventSlackPostDeleted, "", 2),
+				row(storage.InsightsEventSlackPostThrottled, "alert", 8),
+				row(storage.InsightsEventSlackPostFailed, storage.InsightsReasonInvalidBlocks, 1),
+				row(storage.InsightsEventChannelStats, "", 100),
 				row("future.type", "", 1),
 			}
 		},
-		statsFn: func(_ *types.InsightsStatsQuery) []*types.InsightsStatsRow {
-			return []*types.InsightsStatsRow{{Count: 2, Values: map[types.InsightsAggregate]float64{types.InsightsAggregateSum: 42}}}
+		statsFn: func(_ *storage.InsightsStatsQuery) []*storage.InsightsStatsRow {
+			return []*storage.InsightsStatsRow{{Count: 2, Values: map[storage.InsightsAggregate]float64{storage.InsightsAggregateSum: 42}}}
 		},
 	}
 
@@ -173,44 +174,44 @@ func TestService_Summary(t *testing.T) {
 
 	assert.Equal(t, int64(17), sum.Alerts.Accepted)
 	assert.Equal(t, int64(3), sum.Alerts.FireAndForget)
-	assert.Equal(t, int64(2), sum.Alerts.IgnoredByReason[types.InsightsReasonNotNewer])
-	assert.Equal(t, int64(1), sum.Alerts.DroppedByReason[types.InsightsReasonInvalid])
-	assert.Equal(t, int64(4), sum.Alerts.RetriedByReason[types.InsightsReasonDBError])
+	assert.Equal(t, int64(2), sum.Alerts.IgnoredByReason[storage.InsightsReasonNotNewer])
+	assert.Equal(t, int64(1), sum.Alerts.DroppedByReason[storage.InsightsReasonInvalid])
+	assert.Equal(t, int64(4), sum.Alerts.RetriedByReason[storage.InsightsReasonDBError])
 	assert.Equal(t, int64(20), sum.Alerts.Queued)
-	assert.Equal(t, int64(1), sum.Alerts.FilteredByReason[types.InsightsReasonIgnoreTerm])
+	assert.Equal(t, int64(1), sum.Alerts.FilteredByReason[storage.InsightsReasonIgnoreTerm])
 	assert.Equal(t, int64(6), sum.Alerts.RejectedByReason["rate_limited"])
 
 	assert.Equal(t, int64(5), sum.Issues.Created)
 	assert.Equal(t, int64(7), sum.Issues.Updates)
 	assert.Equal(t, int64(3), sum.Issues.UpdatedIssues)
-	assert.Equal(t, int64(2), sum.Issues.ResolvedByReason[types.InsightsReasonUser])
-	assert.Equal(t, int64(1), sum.Issues.ReopenedByReason[types.InsightsReasonAlert])
+	assert.Equal(t, int64(2), sum.Issues.ResolvedByReason[storage.InsightsReasonUser])
+	assert.Equal(t, int64(1), sum.Issues.ReopenedByReason[storage.InsightsReasonAlert])
 	assert.Equal(t, int64(1), sum.Issues.Escalated)
-	assert.Equal(t, int64(1), sum.Issues.MovedByReason[types.InsightsReasonEscalation])
-	assert.Equal(t, int64(4), sum.Issues.ArchivedByReason[types.InsightsReasonAutoResolved])
+	assert.Equal(t, int64(1), sum.Issues.MovedByReason[storage.InsightsReasonEscalation])
+	assert.Equal(t, int64(4), sum.Issues.ArchivedByReason[storage.InsightsReasonAutoResolved])
 
 	assert.Equal(t, CommandCounts{Executed: 2, Failed: 1}, sum.Commands["resolve_issue"])
 	assert.Equal(t, CommandCounts{Skipped: 1}, sum.Commands["mute_issue"])
 	assert.Equal(t, WebhookSummary{Succeeded: 3, Failed: 1}, sum.Webhooks)
 	assert.Equal(t, int64(8), sum.SlackPosts.Throttled)
-	assert.Equal(t, int64(1), sum.SlackPosts.FailedByReason[types.InsightsReasonInvalidBlocks])
+	assert.Equal(t, int64(1), sum.SlackPosts.FailedByReason[storage.InsightsReasonInvalidBlocks])
 	assert.Equal(t, int64(42), sum.LostEvents)
 
 	// The gap query must not be restricted to the selected channels.
 	require.Len(t, reader.statsQueries, 1)
 	assert.Empty(t, reader.statsQueries[0].ChannelIDs)
-	assert.Equal(t, []types.InsightsEventType{types.InsightsEventGap}, reader.statsQueries[0].Types)
+	assert.Equal(t, []storage.InsightsEventType{storage.InsightsEventGap}, reader.statsQueries[0].Types)
 }
 
 func TestService_Series(t *testing.T) {
 	t.Parallel()
 
-	reader := &fakeReader{countFn: func(_ *types.InsightsCountQuery) []*types.InsightsCountRow {
-		return []*types.InsightsCountRow{
-			{InsightsGroupKey: types.InsightsGroupKey{Bucket: testFrom, Type: types.InsightsEventAlertIgnored, Reason: types.InsightsReasonNotNewer, ChannelID: "C1"}, Count: 2},
-			{InsightsGroupKey: types.InsightsGroupKey{Bucket: testFrom, Type: types.InsightsEventAlertIgnored, Reason: types.InsightsReasonAlreadyResolved, ChannelID: "C1"}, Count: 1},
-			{InsightsGroupKey: types.InsightsGroupKey{Bucket: testFrom.Add(2 * time.Hour), Type: types.InsightsEventIssueCreated, ChannelID: "C2"}, Count: 5},
-			{InsightsGroupKey: types.InsightsGroupKey{Bucket: testTo.Add(time.Hour), Type: types.InsightsEventIssueCreated}, Count: 9}, // outside range: ignored
+	reader := &fakeReader{countFn: func(_ *storage.InsightsCountQuery) []*storage.InsightsCountRow {
+		return []*storage.InsightsCountRow{
+			{InsightsGroupKey: storage.InsightsGroupKey{Bucket: testFrom, Type: storage.InsightsEventAlertIgnored, Reason: storage.InsightsReasonNotNewer, ChannelID: "C1"}, Count: 2},
+			{InsightsGroupKey: storage.InsightsGroupKey{Bucket: testFrom, Type: storage.InsightsEventAlertIgnored, Reason: storage.InsightsReasonAlreadyResolved, ChannelID: "C1"}, Count: 1},
+			{InsightsGroupKey: storage.InsightsGroupKey{Bucket: testFrom.Add(2 * time.Hour), Type: storage.InsightsEventIssueCreated, ChannelID: "C2"}, Count: 5},
+			{InsightsGroupKey: storage.InsightsGroupKey{Bucket: testTo.Add(time.Hour), Type: storage.InsightsEventIssueCreated}, Count: 9}, // outside range: ignored
 		}
 	}}
 
@@ -224,10 +225,10 @@ func TestService_Series(t *testing.T) {
 		Filter: testFilter(),
 		Bucket: time.Hour,
 		Metrics: []Metric{
-			{Type: types.InsightsEventAlertIgnored},
-			{Type: types.InsightsEventAlertIgnored, Reason: types.InsightsReasonNotNewer},
-			{Type: types.InsightsEventIssueCreated},
-			{Type: types.InsightsEventIssueArchived},
+			{Type: storage.InsightsEventAlertIgnored},
+			{Type: storage.InsightsEventAlertIgnored, Reason: storage.InsightsReasonNotNewer},
+			{Type: storage.InsightsEventIssueCreated},
+			{Type: storage.InsightsEventIssueArchived},
 		},
 	})
 	require.NoError(t, err)
@@ -240,31 +241,31 @@ func TestService_Series(t *testing.T) {
 	assert.Len(t, series.Values["issue.archived"], 24, "metrics without data are zero-filled")
 
 	q := reader.countQueries[len(reader.countQueries)-1]
-	assert.ElementsMatch(t, []types.InsightsEventType{types.InsightsEventAlertIgnored, types.InsightsEventIssueCreated, types.InsightsEventIssueArchived}, q.Types)
-	assert.Equal(t, []types.InsightsDimension{types.InsightsDimensionBucket, types.InsightsDimensionType, types.InsightsDimensionReason}, q.GroupBy)
+	assert.ElementsMatch(t, []storage.InsightsEventType{storage.InsightsEventAlertIgnored, storage.InsightsEventIssueCreated, storage.InsightsEventIssueArchived}, q.Types)
+	assert.Equal(t, []storage.InsightsDimension{storage.InsightsDimensionBucket, storage.InsightsDimensionType, storage.InsightsDimensionReason}, q.GroupBy)
 
 	// Without reason metrics, the query is not grouped by reason.
-	series, err = s.Series(ctx, SeriesQuery{Filter: testFilter(), Bucket: time.Hour, ByChannel: true, Metrics: []Metric{{Type: types.InsightsEventIssueCreated}}})
+	series, err = s.Series(ctx, SeriesQuery{Filter: testFilter(), Bucket: time.Hour, ByChannel: true, Metrics: []Metric{{Type: storage.InsightsEventIssueCreated}}})
 	require.NoError(t, err)
 	assert.InDelta(t, 5, series.Values["issue.created@C2"][2], 0)
-	assert.Equal(t, []types.InsightsDimension{types.InsightsDimensionBucket, types.InsightsDimensionType, types.InsightsDimensionChannel},
+	assert.Equal(t, []storage.InsightsDimension{storage.InsightsDimensionBucket, storage.InsightsDimensionType, storage.InsightsDimensionChannel},
 		reader.countQueries[len(reader.countQueries)-1].GroupBy)
 }
 
 func TestService_TooManyRows(t *testing.T) {
 	t.Parallel()
 
-	s := New(&fakeReader{err: fmt.Errorf("%w: more than 10000 groups", types.ErrInsightsTooManyRows)})
+	s := New(&fakeReader{err: fmt.Errorf("%w: more than 10000 groups", storage.ErrInsightsTooManyRows)})
 	ctx := context.Background()
 
-	_, err := s.Series(ctx, SeriesQuery{Filter: testFilter(), Bucket: time.Minute, ByChannel: true, Metrics: []Metric{{Type: types.InsightsEventIssueCreated}}})
-	require.ErrorIs(t, err, types.ErrInsightsTooManyRows)
+	_, err := s.Series(ctx, SeriesQuery{Filter: testFilter(), Bucket: time.Minute, ByChannel: true, Metrics: []Metric{{Type: storage.InsightsEventIssueCreated}}})
+	require.ErrorIs(t, err, storage.ErrInsightsTooManyRows)
 
 	_, err = s.OpenIssuesSeries(ctx, testFilter(), time.Minute)
-	require.ErrorIs(t, err, types.ErrInsightsTooManyRows)
+	require.ErrorIs(t, err, storage.ErrInsightsTooManyRows)
 
 	_, err = s.AlertingIssuesSeries(ctx, testFilter(), time.Minute)
-	require.ErrorIs(t, err, types.ErrInsightsTooManyRows)
+	require.ErrorIs(t, err, storage.ErrInsightsTooManyRows)
 }
 
 func TestAlignBucket(t *testing.T) {
@@ -284,23 +285,23 @@ func TestService_ChannelStatsSeries(t *testing.T) {
 		valueKey string
 		call     func(s *Service, ctx context.Context, f Filter, bucket time.Duration) (*Series, error)
 	}{
-		{name: "OpenIssuesSeries", valueKey: types.InsightsValueOpen, call: (*Service).OpenIssuesSeries},
-		{name: "AlertingIssuesSeries", valueKey: types.InsightsValueAlerting, call: (*Service).AlertingIssuesSeries},
+		{name: "OpenIssuesSeries", valueKey: storage.InsightsValueOpen, call: (*Service).OpenIssuesSeries},
+		{name: "AlertingIssuesSeries", valueKey: storage.InsightsValueAlerting, call: (*Service).AlertingIssuesSeries},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reader := &fakeReader{statsFn: func(q *types.InsightsStatsQuery) []*types.InsightsStatsRow {
+			reader := &fakeReader{statsFn: func(q *storage.InsightsStatsQuery) []*storage.InsightsStatsRow {
 				assert.Equal(t, tt.valueKey, q.ValueKey)
-				assert.Equal(t, []types.InsightsEventType{types.InsightsEventChannelStats}, q.Types)
-				assert.Equal(t, []types.InsightsDimension{types.InsightsDimensionBucket, types.InsightsDimensionChannel}, q.GroupBy)
+				assert.Equal(t, []storage.InsightsEventType{storage.InsightsEventChannelStats}, q.Types)
+				assert.Equal(t, []storage.InsightsDimension{storage.InsightsDimensionBucket, storage.InsightsDimensionChannel}, q.GroupBy)
 				assert.Equal(t, time.Hour, q.Bucket)
-				assert.Equal(t, []types.InsightsAggregate{types.InsightsAggregateMax}, q.Aggregates)
-				return []*types.InsightsStatsRow{
-					{InsightsGroupKey: types.InsightsGroupKey{Bucket: testFrom.Add(time.Hour), ChannelID: "C1"}, Values: map[types.InsightsAggregate]float64{types.InsightsAggregateMax: 4}},
-					{InsightsGroupKey: types.InsightsGroupKey{Bucket: testFrom.Add(3 * time.Hour), ChannelID: "C2"}, Values: map[types.InsightsAggregate]float64{types.InsightsAggregateMax: 2}},
+				assert.Equal(t, []storage.InsightsAggregate{storage.InsightsAggregateMax}, q.Aggregates)
+				return []*storage.InsightsStatsRow{
+					{InsightsGroupKey: storage.InsightsGroupKey{Bucket: testFrom.Add(time.Hour), ChannelID: "C1"}, Values: map[storage.InsightsAggregate]float64{storage.InsightsAggregateMax: 4}},
+					{InsightsGroupKey: storage.InsightsGroupKey{Bucket: testFrom.Add(3 * time.Hour), ChannelID: "C2"}, Values: map[storage.InsightsAggregate]float64{storage.InsightsAggregateMax: 2}},
 				}
 			}}
 
@@ -334,9 +335,9 @@ func TestService_ClientsFilterIsPassedToQueries(t *testing.T) {
 
 	_, err := s.Summary(context.Background(), f)
 	require.NoError(t, err)
-	_, err = s.Series(context.Background(), SeriesQuery{Filter: f, Bucket: time.Hour, Metrics: []Metric{{Type: types.InsightsEventIssueCreated}}})
+	_, err = s.Series(context.Background(), SeriesQuery{Filter: f, Bucket: time.Hour, Metrics: []Metric{{Type: storage.InsightsEventIssueCreated}}})
 	require.NoError(t, err)
-	_, err = s.Breakdown(context.Background(), f, Metric{Type: types.InsightsEventIssueCreated}, types.InsightsDimensionClient, 0)
+	_, err = s.Breakdown(context.Background(), f, Metric{Type: storage.InsightsEventIssueCreated}, storage.InsightsDimensionClient, 0)
 	require.NoError(t, err)
 	_, err = s.Lifecycle(context.Background(), f)
 	require.NoError(t, err)
@@ -348,7 +349,7 @@ func TestService_ClientsFilterIsPassedToQueries(t *testing.T) {
 	require.NotEmpty(t, reader.countQueries)
 
 	for _, q := range reader.countQueries {
-		if slices.Equal(q.Types, []types.InsightsEventType{types.InsightsEventGap}) {
+		if slices.Equal(q.Types, []storage.InsightsEventType{storage.InsightsEventGap}) {
 			continue // gap events are not client specific
 		}
 
@@ -356,7 +357,7 @@ func TestService_ClientsFilterIsPassedToQueries(t *testing.T) {
 	}
 
 	for _, q := range reader.statsQueries {
-		if slices.Equal(q.Types, []types.InsightsEventType{types.InsightsEventGap}) {
+		if slices.Equal(q.Types, []storage.InsightsEventType{storage.InsightsEventGap}) {
 			assert.Empty(t, q.Clients, "gap events are counted across all clients")
 			continue
 		}
@@ -368,26 +369,26 @@ func TestService_ClientsFilterIsPassedToQueries(t *testing.T) {
 func TestService_Breakdown(t *testing.T) {
 	t.Parallel()
 
-	dims := []types.InsightsDimension{
-		types.InsightsDimensionChannel, types.InsightsDimensionRelatedChannel, types.InsightsDimensionType,
-		types.InsightsDimensionReason, types.InsightsDimensionSeverity, types.InsightsDimensionRouteKey,
-		types.InsightsDimensionAlertType, types.InsightsDimensionHost, types.InsightsDimensionAuthor, types.InsightsDimensionClient,
-		types.InsightsDimensionActor, types.InsightsDimensionCorrelationID, types.InsightsDimensionIssue,
+	dims := []storage.InsightsDimension{
+		storage.InsightsDimensionChannel, storage.InsightsDimensionRelatedChannel, storage.InsightsDimensionType,
+		storage.InsightsDimensionReason, storage.InsightsDimensionSeverity, storage.InsightsDimensionRouteKey,
+		storage.InsightsDimensionAlertType, storage.InsightsDimensionHost, storage.InsightsDimensionAuthor, storage.InsightsDimensionClient,
+		storage.InsightsDimensionActor, storage.InsightsDimensionCorrelationID, storage.InsightsDimensionIssue,
 	}
 
-	key := types.InsightsGroupKey{
+	key := storage.InsightsGroupKey{
 		ChannelID: "channel", RelatedChannelID: "related_channel", Type: "type", Reason: "reason", Severity: "severity",
 		RouteKey: "route_key", AlertType: "alert_type", Host: "host", Author: "author", Client: "client", ActorID: "actor",
 		CorrelationID: "correlation_id", IssueID: "issue",
 	}
 
-	reader := &fakeReader{countFn: func(_ *types.InsightsCountQuery) []*types.InsightsCountRow {
-		return []*types.InsightsCountRow{{InsightsGroupKey: key, Count: 7}}
+	reader := &fakeReader{countFn: func(_ *storage.InsightsCountQuery) []*storage.InsightsCountRow {
+		return []*storage.InsightsCountRow{{InsightsGroupKey: key, Count: 7}}
 	}}
 	s := New(reader)
 
 	for _, d := range dims {
-		counts, err := s.Breakdown(context.Background(), testFilter(), Metric{Type: types.InsightsEventAlertDropped, Reason: "x"}, d, 0)
+		counts, err := s.Breakdown(context.Background(), testFilter(), Metric{Type: storage.InsightsEventAlertDropped, Reason: "x"}, d, 0)
 		require.NoError(t, err)
 		require.Len(t, counts, 1)
 		assert.Equal(t, Count{Key: string(d), Count: 7}, counts[0])
@@ -398,33 +399,33 @@ func TestService_Breakdown(t *testing.T) {
 		assert.Equal(t, []string{"x"}, q.Reasons)
 	}
 
-	_, err := s.Breakdown(context.Background(), testFilter(), Metric{Type: types.InsightsEventAlertDropped}, types.InsightsDimensionBucket, 5)
+	_, err := s.Breakdown(context.Background(), testFilter(), Metric{Type: storage.InsightsEventAlertDropped}, storage.InsightsDimensionBucket, 5)
 	require.Error(t, err)
-	assert.Empty(t, groupKeyValue(key, types.InsightsDimensionBucket))
+	assert.Empty(t, groupKeyValue(key, storage.InsightsDimensionBucket))
 }
 
 func TestService_Lifecycle(t *testing.T) {
 	t.Parallel()
 
 	reader := &fakeReader{
-		countFn: func(_ *types.InsightsCountQuery) []*types.InsightsCountRow {
-			return []*types.InsightsCountRow{
-				row("", types.InsightsReasonAutoResolved, 6),
-				row("", types.InsightsReasonUserResolved, 4),
+		countFn: func(_ *storage.InsightsCountQuery) []*storage.InsightsCountRow {
+			return []*storage.InsightsCountRow{
+				row("", storage.InsightsReasonAutoResolved, 6),
+				row("", storage.InsightsReasonUserResolved, 4),
 			}
 		},
-		statsFn: func(q *types.InsightsStatsQuery) []*types.InsightsStatsRow {
-			if q.ValueKey == types.InsightsValueNotified {
-				return []*types.InsightsStatsRow{{Count: 10, Values: map[types.InsightsAggregate]float64{types.InsightsAggregateSum: 8}}}
+		statsFn: func(q *storage.InsightsStatsQuery) []*storage.InsightsStatsRow {
+			if q.ValueKey == storage.InsightsValueNotified {
+				return []*storage.InsightsStatsRow{{Count: 10, Values: map[storage.InsightsAggregate]float64{storage.InsightsAggregateSum: 8}}}
 			}
 
-			if q.ValueKey == types.InsightsValueTimeToFirstInvestigationSeconds {
+			if q.ValueKey == storage.InsightsValueTimeToFirstInvestigationSeconds {
 				return nil
 			}
 
-			return []*types.InsightsStatsRow{{Count: 10, Values: map[types.InsightsAggregate]float64{
-				types.InsightsAggregateAvg: 1, types.InsightsAggregateP50: 2, types.InsightsAggregateP90: 3,
-				types.InsightsAggregateP99: 4, types.InsightsAggregateMax: 5,
+			return []*storage.InsightsStatsRow{{Count: 10, Values: map[storage.InsightsAggregate]float64{
+				storage.InsightsAggregateAvg: 1, storage.InsightsAggregateP50: 2, storage.InsightsAggregateP90: 3,
+				storage.InsightsAggregateP99: 4, storage.InsightsAggregateMax: 5,
 			}}}
 		},
 	}
@@ -433,26 +434,26 @@ func TestService_Lifecycle(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, int64(10), stats.Archived)
-	assert.Equal(t, int64(6), stats.ByResolution[types.InsightsReasonAutoResolved])
+	assert.Equal(t, int64(6), stats.ByResolution[storage.InsightsReasonAutoResolved])
 	assert.Equal(t, ValueStats{Count: 10, Avg: 1, P50: 2, P90: 3, P99: 4, Max: 5}, stats.OpenSeconds)
 	assert.Equal(t, ValueStats{Count: 10, Avg: 1, P50: 2, P90: 3, P99: 4, Max: 5}, stats.TimeToResolveSeconds)
 	assert.Equal(t, ValueStats{}, stats.TimeToFirstInvestigationSeconds)
 	assert.Equal(t, int64(8), stats.Notified)
 
 	for _, q := range reader.statsQueries {
-		assert.Equal(t, []types.InsightsEventType{types.InsightsEventIssueArchived}, q.Types)
+		assert.Equal(t, []storage.InsightsEventType{storage.InsightsEventIssueArchived}, q.Types)
 	}
 }
 
 func TestService_Flapping(t *testing.T) {
 	t.Parallel()
 
-	reader := &fakeReader{countFn: func(q *types.InsightsCountQuery) []*types.InsightsCountRow {
-		assert.Equal(t, []types.InsightsEventType{types.InsightsEventIssueReopened}, q.Types)
-		return []*types.InsightsCountRow{
-			{InsightsGroupKey: types.InsightsGroupKey{IssueID: "a", ChannelID: "C1", CorrelationID: "ca"}, Count: 5},
-			{InsightsGroupKey: types.InsightsGroupKey{IssueID: "b"}, Count: 2},
-			{InsightsGroupKey: types.InsightsGroupKey{IssueID: "c"}, Count: 1},
+	reader := &fakeReader{countFn: func(q *storage.InsightsCountQuery) []*storage.InsightsCountRow {
+		assert.Equal(t, []storage.InsightsEventType{storage.InsightsEventIssueReopened}, q.Types)
+		return []*storage.InsightsCountRow{
+			{InsightsGroupKey: storage.InsightsGroupKey{IssueID: "a", ChannelID: "C1", CorrelationID: "ca"}, Count: 5},
+			{InsightsGroupKey: storage.InsightsGroupKey{IssueID: "b"}, Count: 2},
+			{InsightsGroupKey: storage.InsightsGroupKey{IssueID: "c"}, Count: 1},
 		}
 	}}
 
@@ -468,25 +469,25 @@ func TestService_Flapping(t *testing.T) {
 func TestService_MoveFlows(t *testing.T) {
 	t.Parallel()
 
-	reader := &fakeReader{countFn: func(q *types.InsightsCountQuery) []*types.InsightsCountRow {
+	reader := &fakeReader{countFn: func(q *storage.InsightsCountQuery) []*storage.InsightsCountRow {
 		if len(q.RelatedChannelIDs) > 0 {
 			// Incoming moves to C1, including the C1 -> C1-like duplicate between selected channels.
-			return []*types.InsightsCountRow{
-				{InsightsGroupKey: types.InsightsGroupKey{ChannelID: "C9", RelatedChannelID: "C1", Reason: types.InsightsReasonUser}, Count: 1},
+			return []*storage.InsightsCountRow{
+				{InsightsGroupKey: storage.InsightsGroupKey{ChannelID: "C9", RelatedChannelID: "C1", Reason: storage.InsightsReasonUser}, Count: 1},
 			}
 		}
 
-		return []*types.InsightsCountRow{
-			{InsightsGroupKey: types.InsightsGroupKey{ChannelID: "C1", RelatedChannelID: "C2", Reason: types.InsightsReasonEscalation}, Count: 3},
-			{InsightsGroupKey: types.InsightsGroupKey{ChannelID: "C9", RelatedChannelID: "C1", Reason: types.InsightsReasonUser}, Count: 1},
+		return []*storage.InsightsCountRow{
+			{InsightsGroupKey: storage.InsightsGroupKey{ChannelID: "C1", RelatedChannelID: "C2", Reason: storage.InsightsReasonEscalation}, Count: 3},
+			{InsightsGroupKey: storage.InsightsGroupKey{ChannelID: "C9", RelatedChannelID: "C1", Reason: storage.InsightsReasonUser}, Count: 1},
 		}
 	}}
 
 	flows, err := New(reader).MoveFlows(context.Background(), testFilter())
 	require.NoError(t, err)
 	assert.Equal(t, []MoveFlow{
-		{SourceChannelID: "C1", TargetChannelID: "C2", Reason: types.InsightsReasonEscalation, Count: 3},
-		{SourceChannelID: "C9", TargetChannelID: "C1", Reason: types.InsightsReasonUser, Count: 1},
+		{SourceChannelID: "C1", TargetChannelID: "C2", Reason: storage.InsightsReasonEscalation, Count: 3},
+		{SourceChannelID: "C9", TargetChannelID: "C1", Reason: storage.InsightsReasonUser, Count: 1},
 	}, flows)
 	assert.Len(t, reader.countQueries, 2)
 
@@ -512,11 +513,11 @@ func TestService_IssueTimelineAndEvents(t *testing.T) {
 
 	now := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
 
-	var got *types.InsightsListQuery
+	var got *storage.InsightsListQuery
 
-	reader := &fakeReader{listFn: func(q *types.InsightsListQuery) *types.InsightsEventPage {
+	reader := &fakeReader{listFn: func(q *storage.InsightsListQuery) *storage.InsightsEventPage {
 		got = q
-		return &types.InsightsEventPage{Events: []*types.InsightsEvent{{Type: types.InsightsEventIssueCreated}}}
+		return &storage.InsightsEventPage{Events: []*storage.InsightsEvent{{Type: storage.InsightsEventIssueCreated}}}
 	}}
 	s := New(reader, WithClock(func() time.Time { return now }))
 
@@ -533,7 +534,7 @@ func TestService_IssueTimelineAndEvents(t *testing.T) {
 	assert.Equal(t, "c", got.Cursor)
 	assert.False(t, got.Descending)
 
-	_, err = s.Events(context.Background(), &types.InsightsListQuery{})
+	_, err = s.Events(context.Background(), &storage.InsightsListQuery{})
 	require.ErrorContains(t, err, "invalid query")
 }
 
@@ -547,7 +548,7 @@ func TestService_ReaderErrorsPropagate(t *testing.T) {
 
 	_, err := s.Summary(ctx, f)
 	require.ErrorIs(t, err, boom)
-	_, err = s.Series(ctx, SeriesQuery{Filter: f, Bucket: time.Hour, Metrics: []Metric{{Type: types.InsightsEventIssueCreated}}})
+	_, err = s.Series(ctx, SeriesQuery{Filter: f, Bucket: time.Hour, Metrics: []Metric{{Type: storage.InsightsEventIssueCreated}}})
 	require.ErrorIs(t, err, boom)
 	_, err = s.OpenIssuesSeries(ctx, f, time.Hour)
 	require.ErrorIs(t, err, boom)
@@ -559,7 +560,7 @@ func TestService_ReaderErrorsPropagate(t *testing.T) {
 	require.ErrorIs(t, err, boom)
 	_, err = s.MoveFlows(ctx, f)
 	require.ErrorIs(t, err, boom)
-	_, err = s.Breakdown(ctx, f, Metric{Type: types.InsightsEventIssueCreated}, types.InsightsDimensionHost, 1)
+	_, err = s.Breakdown(ctx, f, Metric{Type: storage.InsightsEventIssueCreated}, storage.InsightsDimensionHost, 1)
 	require.ErrorIs(t, err, boom)
 	_, err = s.IssueTimeline(ctx, TimelineQuery{IssueID: "x"})
 	require.ErrorIs(t, err, boom)
@@ -690,7 +691,7 @@ func TestService_CurrentState(t *testing.T) {
 	}
 
 	assert.True(t, resolved.Resolved)
-	assert.Equal(t, types.InsightsReasonAutoResolved, resolved.ResolvedBy)
+	assert.Equal(t, storage.InsightsReasonAutoResolved, resolved.ResolvedBy)
 
 	// Cached: the reader is not called again within the TTL.
 	_, err = s.CurrentState(context.Background(), CurrentStateQuery{IncludeIssues: true, TopN: 1})
@@ -878,7 +879,7 @@ func TestCurrentStateCacheKey(t *testing.T) {
 func TestService_CurrentState_DBFallbackClient(t *testing.T) {
 	t.Parallel()
 
-	db := types.NewInMemoryDB()
+	db := storage.NewInMemoryDB()
 
 	withClient := &models.Alert{Alert: types.Alert{
 		SlackChannelID: "C1", CorrelationID: "corr-1", Header: "h", Severity: types.AlertError, Timestamp: testFrom,
@@ -944,9 +945,9 @@ func TestService_CurrentState_DecodeError(t *testing.T) {
 	require.Error(t, err)
 }
 
-// stubDB is a types.DB with open issues per channel, for the current state fallback.
+// stubDB is a IssueReader with open issues per channel, for the current state fallback.
 type stubDB struct {
-	types.InMemoryDB
+	storage.InMemoryDB
 
 	channels []string
 	issues   map[string]map[string]json.RawMessage
@@ -990,14 +991,14 @@ func TestService_CurrentState_DBFallback(t *testing.T) {
 	require.ErrorIs(t, err, db.err)
 }
 
-// providerDB is a types.DB that provides an insights reader.
+// providerDB is a IssueReader that provides an insights reader.
 type providerDB struct {
-	types.InMemoryDB
+	storage.InMemoryDB
 
-	reader types.InsightsReader
+	reader storage.InsightsReader
 }
 
-func (d *providerDB) InsightsReader() types.InsightsReader { //nolint:ireturn // Mandated by types.InsightsReaderProvider
+func (d *providerDB) InsightsReader() storage.InsightsReader { //nolint:ireturn // Mandated by storage.InsightsReaderProvider
 	return d.reader
 }
 
@@ -1014,6 +1015,6 @@ func TestNewFromDB_UsesProvidedReader(t *testing.T) {
 func TestMetric_String(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "issue.created", Metric{Type: types.InsightsEventIssueCreated}.String())
-	assert.Equal(t, "alert.ignored/not_newer", Metric{Type: types.InsightsEventAlertIgnored, Reason: types.InsightsReasonNotNewer}.String())
+	assert.Equal(t, "issue.created", Metric{Type: storage.InsightsEventIssueCreated}.String())
+	assert.Equal(t, "alert.ignored/not_newer", Metric{Type: storage.InsightsEventAlertIgnored, Reason: storage.InsightsReasonNotNewer}.String())
 }

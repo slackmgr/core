@@ -6,6 +6,7 @@ import (
 	"github.com/slackmgr/core/insights"
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"golang.org/x/sync/errgroup"
 )
@@ -43,7 +44,7 @@ func queueConsumer(ctx context.Context, queue FifoQueue, queueType string, sinkC
 				metrics.CounterInc(queueMessagesProcessedTotalMetric, queueType, queueResultUnreadable)
 
 				if queueType == queueTypeAlert && recorder.Enabled() {
-					recorder.Record(types.InsightsEvent{Type: types.InsightsEventAlertDropped, Reason: types.InsightsReasonUnreadable, ChannelID: item.SlackChannelID})
+					recorder.Record(storage.InsightsEvent{Type: storage.InsightsEventAlertDropped, Reason: storage.InsightsReasonUnreadable, ChannelID: item.SlackChannelID})
 				}
 
 				continue

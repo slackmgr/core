@@ -11,6 +11,7 @@ import (
 
 	slackapi "github.com/slack-go/slack"
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,7 +24,7 @@ type archivedButtonsStubDB struct {
 	saveIssuesErr error
 }
 
-func (d *archivedButtonsStubDB) SaveIssues(ctx context.Context, issues ...types.Issue) error {
+func (d *archivedButtonsStubDB) SaveIssues(ctx context.Context, issues ...storage.Issue) error {
 	if d.saveIssuesErr != nil {
 		return d.saveIssuesErr
 	}
@@ -264,9 +265,9 @@ func TestChannelManager_RemoveArchivedButtonsCommand(t *testing.T) {
 			}
 
 			flush(recorder)
-			assert.Empty(t, sink.ofType(types.InsightsEventCommandExecuted), "internal commands are not insights command events")
-			assert.Empty(t, sink.ofType(types.InsightsEventCommandFailed))
-			assert.Empty(t, sink.ofType(types.InsightsEventCommandSkipped))
+			assert.Empty(t, sink.ofType(storage.InsightsEventCommandExecuted), "internal commands are not insights command events")
+			assert.Empty(t, sink.ofType(storage.InsightsEventCommandFailed))
+			assert.Empty(t, sink.ofType(storage.InsightsEventCommandSkipped))
 		})
 	}
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -76,8 +77,8 @@ func TestQueueConsumer_UnreadableMessageIsAckedAndCounted(t *testing.T) {
 
 	flush(recorder)
 
-	dropped := insightsSink.ofType(types.InsightsEventAlertDropped)
+	dropped := insightsSink.ofType(storage.InsightsEventAlertDropped)
 	require.Len(t, dropped, 1)
-	assert.Equal(t, types.InsightsReasonUnreadable, dropped[0].Reason)
+	assert.Equal(t, storage.InsightsReasonUnreadable, dropped[0].Reason)
 	assert.Equal(t, "C1", dropped[0].ChannelID)
 }

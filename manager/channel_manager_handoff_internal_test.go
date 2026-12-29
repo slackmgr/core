@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -77,9 +78,9 @@ func TestChannelManager_Handoff(t *testing.T) {
 
 		flush(recorder)
 
-		moved := sink.ofType(types.InsightsEventIssueMoved)
+		moved := sink.ofType(storage.InsightsEventIssueMoved)
 		require.Len(t, moved, 1)
-		assert.Equal(t, types.InsightsReasonHandoff, moved[0].Reason)
+		assert.Equal(t, storage.InsightsReasonHandoff, moved[0].Reason)
 		assert.Equal(t, dmTestChannel, moved[0].ChannelID)
 		assert.Equal(t, dmTestAlertsChan, moved[0].RelatedChannelID)
 		assert.Equal(t, "Recipient", moved[0].ActorName)
@@ -300,7 +301,7 @@ func (d *escalationSavingDB) LoadOpenIssuesInChannel(_ context.Context, _ string
 	return maps.Clone(d.openIssues), nil
 }
 
-func (d *escalationSavingDB) SaveIssues(_ context.Context, issues ...types.Issue) error {
+func (d *escalationSavingDB) SaveIssues(_ context.Context, issues ...storage.Issue) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -374,8 +375,8 @@ func TestChannelManager_ProcessActiveIssues_HandedOffIssueEscalationIsNotMoved(t
 
 	flush(recorder)
 
-	assert.Len(t, sink.ofType(types.InsightsEventIssueEscalated), 1, "the escalation is recorded once")
-	assert.Empty(t, sink.ofType(types.InsightsEventIssueMoved))
+	assert.Len(t, sink.ofType(storage.InsightsEventIssueEscalated), 1, "the escalation is recorded once")
+	assert.Empty(t, sink.ofType(storage.InsightsEventIssueMoved))
 }
 
 func TestChannelManager_MoveIssue_TargetHasOpenIssue(t *testing.T) {

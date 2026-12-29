@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/internal"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
@@ -244,20 +245,20 @@ func (issue *Issue) AddAlert(alert *Alert, logger types.Logger) bool {
 }
 
 // AddAlertWithReason works like [Issue.AddAlert], and additionally returns the reason the alert was ignored
-// (one of the types.InsightsReason* values for ignored alerts) when it returns false.
+// (one of the storage.InsightsReason* values for ignored alerts) when it returns false.
 func (issue *Issue) AddAlertWithReason(alert *Alert, logger types.Logger) (bool, string) {
 	if !alert.Timestamp.After(issue.LastAlert.Timestamp) {
-		return false, types.InsightsReasonNotNewer
+		return false, storage.InsightsReasonNotNewer
 	}
 
 	wasResolved := issue.IsResolved()
 
 	if wasResolved && alert.Severity == types.AlertResolved {
-		return false, types.InsightsReasonAlreadyResolved
+		return false, storage.InsightsReasonAlreadyResolved
 	}
 
 	if !issue.LastAlert.IssueFollowUpEnabled {
-		return false, types.InsightsReasonFollowUpDisabled
+		return false, storage.InsightsReasonFollowUpDisabled
 	}
 
 	// Increase the new alert severity if the issue is escalated AND the current severity is not RESOLVED or INFO

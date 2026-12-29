@@ -13,6 +13,7 @@ import (
 	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/insights"
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
@@ -34,7 +35,7 @@ type coordinator struct {
 	// channelManagersWaitGroup is used to wait for all channel managers to exit when the coordinator is shutting down.
 	channelManagersWaitGroup *sync.WaitGroup
 
-	db              types.DB
+	db              DB
 	alertQueue      FifoQueue
 	slack           SlackClient
 	cacheStore      store.StoreInterface
@@ -56,7 +57,7 @@ type coordinator struct {
 	channelStatsInterval time.Duration
 }
 
-func newCoordinator(db types.DB, alertQueue FifoQueue, slack SlackClient, cacheStore store.StoreInterface,
+func newCoordinator(db DB, alertQueue FifoQueue, slack SlackClient, cacheStore store.StoreInterface,
 	locker ChannelLocker, logger types.Logger, metrics types.Metrics, webhookHandlers []WebhookHandler,
 	gate RateLimitGate, cfg *config.ManagerConfig, managerSettings *models.ManagerSettingsWrapper,
 ) *coordinator {
@@ -281,7 +282,7 @@ func (c *coordinator) addAlert(ctx context.Context, alert *models.Alert) error {
 	// The API always sets the channel ID, so this alert was written directly to the queue. Every DB rejects an empty
 	// channel ID in the move mapping lookup below.
 	if alert.SlackChannelID == "" {
-		c.discardAlert(alert, types.InsightsReasonInvalid)
+		c.discardAlert(alert, storage.InsightsReasonInvalid)
 		return errors.New("alert is invalid: slackChannelId is required")
 	}
 
@@ -294,7 +295,7 @@ func (c *coordinator) addAlert(ctx context.Context, alert *models.Alert) error {
 
 	if moveMapping, ok, err := c.findMoveMapping(ctx, alert.SlackChannelID, alert.CorrelationID); err != nil {
 		if errors.Is(err, errCorruptMoveMapping) {
-			c.discardAlert(alert, types.InsightsReasonCorruptMoveMapping)
+			c.discardAlert(alert, storage.InsightsReasonCorruptMoveMapping)
 		}
 
 		return fmt.Errorf("failed to find move mapping: %w", err)
@@ -340,7 +341,7 @@ func (c *coordinator) discardAlert(alert *models.Alert, reason string) {
 	c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "discarded")
 
 	if c.insights.Enabled() {
-		c.insights.Record(alert.InsightsEvent(types.InsightsEventAlertDropped, reason, alert.SlackChannelID))
+		c.insights.Record(alert.InsightsEvent(storage.InsightsEventAlertDropped, reason, alert.SlackChannelID))
 	}
 }
 
@@ -418,12 +419,12 @@ func (c *coordinator) handleCreateIssueCommand(ctx context.Context, cmd *models.
 
 	if c.insights.Enabled() {
 		defer func() {
-			eventType := types.InsightsEventCommandExecuted
+			eventType := storage.InsightsEventCommandExecuted
 			if err != nil {
-				eventType = types.InsightsEventCommandFailed
+				eventType = storage.InsightsEventCommandFailed
 			}
 
-			c.insights.Record(types.InsightsEvent{
+			c.insights.Record(storage.InsightsEvent{
 				Type:      eventType,
 				Reason:    string(cmd.Action),
 				ChannelID: cmd.SlackChannelID,

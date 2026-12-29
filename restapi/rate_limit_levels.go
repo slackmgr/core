@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/slackmgr/types"
+	"github.com/slackmgr/core/storage"
 )
 
 const (
@@ -18,9 +18,9 @@ const (
 )
 
 // rateLimitLevels collects the alert rate limit level of each channel per minute, and records it as one
-// [types.InsightsEventChannelRateLimit] event per channel and minute.
+// [storage.InsightsEventChannelRateLimit] event per channel and minute.
 //
-// Recording the level on every [types.InsightsEventAlertQueued] would add values to the most frequent event. Instead,
+// Recording the level on every [storage.InsightsEventAlertQueued] would add values to the most frequent event. Instead,
 // each request updates an in-memory summary of its channels (a map update under a mutex, without allocations), and
 // the summaries of ended minutes are recorded every [rateLimitLevelFlushInterval]. The minimum of each minute stays
 // exact: a token bucket only drops when tokens are taken, and every take is observed. With several API instances
@@ -53,10 +53,10 @@ func newRateLimitLevels() *rateLimitLevels {
 // observe adds the results of a successful rate limit check (one request) with the given burst. A channel counts as
 // denied if it had too few tokens: RetryAfter is set, or it is the limited channel of the request. It returns the
 // events of windows that ended since the previous check of the channel, to be recorded by the caller.
-func (l *rateLimitLevels) observe(results map[string]RateLimitResult, burst int, limited string) []types.InsightsEvent {
+func (l *rateLimitLevels) observe(results map[string]RateLimitResult, burst int, limited string) []storage.InsightsEvent {
 	start := l.now().UTC().Truncate(rateLimitLevelWindow)
 
-	var ended []types.InsightsEvent
+	var ended []storage.InsightsEvent
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -89,13 +89,13 @@ func (l *rateLimitLevels) observe(results map[string]RateLimitResult, burst int,
 
 // flush removes and returns the events of all windows that ended before now, or of all windows if all is true (at
 // shutdown).
-func (l *rateLimitLevels) flush(all bool) []types.InsightsEvent {
+func (l *rateLimitLevels) flush(all bool) []storage.InsightsEvent {
 	start := l.now().UTC().Truncate(rateLimitLevelWindow)
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	var ended []types.InsightsEvent
+	var ended []storage.InsightsEvent
 
 	for channel, w := range l.windows {
 		if all || w.start.Before(start) {
@@ -108,7 +108,7 @@ func (l *rateLimitLevels) flush(all bool) []types.InsightsEvent {
 }
 
 // run records the ended windows every flush interval ([rateLimitLevelFlushInterval]), until ctx is done.
-func (l *rateLimitLevels) run(ctx context.Context, record func(...types.InsightsEvent)) {
+func (l *rateLimitLevels) run(ctx context.Context, record func(...storage.InsightsEvent)) {
 	ticker := time.NewTicker(l.flushInterval)
 	defer ticker.Stop()
 
@@ -122,16 +122,16 @@ func (l *rateLimitLevels) run(ctx context.Context, record func(...types.Insights
 	}
 }
 
-func (w *rateLimitLevelWindowState) event(channel string) types.InsightsEvent {
-	return types.InsightsEvent{
+func (w *rateLimitLevelWindowState) event(channel string) storage.InsightsEvent {
+	return storage.InsightsEvent{
 		Time:      w.start,
-		Type:      types.InsightsEventChannelRateLimit,
+		Type:      storage.InsightsEventChannelRateLimit,
 		ChannelID: channel,
 		Count:     w.checks,
 		Values: map[string]float64{
-			types.InsightsValueRateLimitTokensMin: float64(w.minTokens),
-			types.InsightsValueRateLimitBurst:     float64(w.burst),
-			types.InsightsValueRateLimitDenied:    float64(w.denied),
+			storage.InsightsValueRateLimitTokensMin: float64(w.minTokens),
+			storage.InsightsValueRateLimitBurst:     float64(w.burst),
+			storage.InsightsValueRateLimitDenied:    float64(w.denied),
 		},
 	}
 }

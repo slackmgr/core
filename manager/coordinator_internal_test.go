@@ -11,6 +11,7 @@ import (
 
 	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -61,7 +62,7 @@ func (d *activeChannelsDB) FindActiveChannels(_ context.Context) ([]string, erro
 	return d.channels, d.err
 }
 
-func newTestCoordinator(t *testing.T, db types.DB, slackClient SlackClient, metrics types.Metrics) *coordinator {
+func newTestCoordinator(t *testing.T, db DB, slackClient SlackClient, metrics types.Metrics) *coordinator {
 	t.Helper()
 
 	cfg := &config.ManagerConfig{
@@ -408,7 +409,7 @@ func TestCoordinator_AddAlert_DiscardsAlertsThatCanNeverSucceed(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		db         types.DB
+		db         DB
 		alert      types.Alert
 		wantReason string
 	}{
@@ -416,19 +417,19 @@ func TestCoordinator_AddAlert_DiscardsAlertsThatCanNeverSucceed(t *testing.T) {
 			name:       "empty channel ID",
 			db:         &moveMappingDB{},
 			alert:      types.Alert{CorrelationID: "corr", Header: "h"},
-			wantReason: types.InsightsReasonInvalid,
+			wantReason: storage.InsightsReasonInvalid,
 		},
 		{
 			name:       "channel ID with only NUL characters",
 			db:         &moveMappingDB{},
 			alert:      types.Alert{SlackChannelID: "\x00", CorrelationID: "corr", Header: "h"},
-			wantReason: types.InsightsReasonInvalid,
+			wantReason: storage.InsightsReasonInvalid,
 		},
 		{
 			name:       "corrupt move mapping",
 			db:         &moveMappingDB{raw: json.RawMessage(`not json`)},
 			alert:      types.Alert{SlackChannelID: "C1", CorrelationID: "corr", Header: "h"},
-			wantReason: types.InsightsReasonCorruptMoveMapping,
+			wantReason: storage.InsightsReasonCorruptMoveMapping,
 		},
 	}
 
@@ -453,7 +454,7 @@ func TestCoordinator_AddAlert_DiscardsAlertsThatCanNeverSucceed(t *testing.T) {
 
 			flush(recorder)
 
-			dropped := sink.ofType(types.InsightsEventAlertDropped)
+			dropped := sink.ofType(storage.InsightsEventAlertDropped)
 			require.Len(t, dropped, 1)
 			assert.Equal(t, tt.wantReason, dropped[0].Reason)
 		})
@@ -485,7 +486,7 @@ func (d *failingMoveMappingDB) FindMoveMapping(_ context.Context, _, _ string) (
 func TestCoordinator_HasOpenIssue(t *testing.T) {
 	t.Parallel()
 
-	db := types.NewInMemoryDB()
+	db := storage.NewInMemoryDB()
 	c := &coordinator{db: db, logger: &mockLogger{}}
 
 	alert := &models.Alert{Alert: types.Alert{SlackChannelID: "C1", CorrelationID: "corr", Header: "h", Severity: types.AlertError, Timestamp: time.Now(), IssueFollowUpEnabled: true, AutoResolveSeconds: 3600}}

@@ -13,6 +13,7 @@ import (
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/core/internal/models"
 	slack "github.com/slackmgr/core/manager/internal/slack"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
@@ -123,7 +124,7 @@ type channelManager struct {
 	recipientNextRefresh time.Time
 
 	slackClient     SlackClient
-	db              types.DB
+	db              DB
 	webhookHandlers []WebhookHandler
 	locker          ChannelLocker
 	logger          types.Logger
@@ -149,13 +150,13 @@ type channelManager struct {
 
 // alertOutcome is the insights classification of a successfully processed alert.
 type alertOutcome struct {
-	eventType types.InsightsEventType
+	eventType storage.InsightsEventType
 	reason    string
 }
 
 // newChannelManager creates a channel manager. The Slack channel name is looked up when the channel manager starts
 // running, see initChannelName.
-func newChannelManager(channelID string, slackClient SlackClient, db types.DB, locker ChannelLocker, logger types.Logger, metrics types.Metrics, webhookHandlers []WebhookHandler, cfg *config.ManagerConfig,
+func newChannelManager(channelID string, slackClient SlackClient, db DB, locker ChannelLocker, logger types.Logger, metrics types.Metrics, webhookHandlers []WebhookHandler, cfg *config.ManagerConfig,
 	managerSettings *models.ManagerSettingsWrapper, gate RateLimitGate,
 ) *channelManager {
 	logger = logger.WithField("channel_id", channelID)
@@ -291,7 +292,7 @@ func (c *channelManager) run(ctx context.Context) {
 			if err := c.waitForGate(ctx); err != nil {
 				alert.Nack()
 				c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "gate_timeout")
-				c.recordAlert(alert, types.InsightsEventAlertRetried, types.InsightsReasonGateTimeout)
+				c.recordAlert(alert, storage.InsightsEventAlertRetried, storage.InsightsReasonGateTimeout)
 				c.metrics.Observe(queueMessageProcessingDuration, time.Since(msgStart).Seconds(), "alert")
 				return
 			}
@@ -474,7 +475,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 	if err != nil {
 		alert.Nack()
 		c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "lock_timeout")
-		c.recordAlert(alert, types.InsightsEventAlertRetried, types.InsightsReasonLockTimeout)
+		c.recordAlert(alert, storage.InsightsEventAlertRetried, storage.InsightsReasonLockTimeout)
 		return fmt.Errorf("failed to obtain lock for channel %s after 30 seconds: %w", c.channelID, err)
 	}
 
@@ -499,7 +500,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 		// Ack the alert to remove it from the queue, and log the error for debugging.
 		alert.Ack()
 		c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "discarded")
-		c.recordAlert(alert, types.InsightsEventAlertDropped, types.InsightsReasonInvalid)
+		c.recordAlert(alert, storage.InsightsEventAlertDropped, storage.InsightsReasonInvalid)
 		return fmt.Errorf("alert is invalid: %w", err)
 	}
 
@@ -510,7 +511,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 		c.logger.WithFields(alert.LogFields()).Error("Ignoring alert with webhook payloads: no encryption key is configured")
 		alert.Ack()
 		c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "discarded")
-		c.recordAlert(alert, types.InsightsEventAlertDropped, types.InsightsReasonMissingEncryptionKey)
+		c.recordAlert(alert, storage.InsightsEventAlertDropped, storage.InsightsReasonMissingEncryptionKey)
 		return nil
 	}
 
@@ -520,7 +521,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 		// Transient: Slack API call failed; nack so the alert is retried.
 		alert.Nack()
 		c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "slack_error")
-		c.recordAlert(alert, types.InsightsEventAlertRetried, types.InsightsReasonSlackError)
+		c.recordAlert(alert, storage.InsightsEventAlertRetried, storage.InsightsReasonSlackError)
 		return fmt.Errorf("failed to clean alert escalations: %w", err)
 	}
 
@@ -530,7 +531,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 	if err != nil {
 		alert.Nack()
 		c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "db_error")
-		c.recordAlert(alert, types.InsightsEventAlertRetried, types.InsightsReasonDBError)
+		c.recordAlert(alert, storage.InsightsEventAlertRetried, storage.InsightsReasonDBError)
 		return fmt.Errorf("failed to re-verify move mapping: %w", err)
 	}
 
@@ -541,14 +542,14 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 			// Non-retryable: the move mapping in the DB is corrupt; retrying hits the same data.
 			alert.Ack()
 			c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "discarded")
-			c.recordAlert(alert, types.InsightsEventAlertDropped, types.InsightsReasonCorruptMoveMapping)
+			c.recordAlert(alert, storage.InsightsEventAlertDropped, storage.InsightsReasonCorruptMoveMapping)
 			return fmt.Errorf("failed to unmarshal move mapping during re-check: %w", err)
 		}
 
 		if moveMapping.TargetChannelID != c.channelID {
 			alert.Nack()
 			c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "move_race")
-			c.recordAlert(alert, types.InsightsEventAlertRetried, types.InsightsReasonMoveRace)
+			c.recordAlert(alert, storage.InsightsEventAlertRetried, storage.InsightsReasonMoveRace)
 			c.logger.WithFields(alert.LogFields()).
 				WithField("correct_channel_id", moveMapping.TargetChannelID).
 				Info("Alert was misrouted due to concurrent escalation; re-queuing for correct channel")
@@ -561,7 +562,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 		// Transient: database call failed; nack so the alert is retried.
 		alert.Nack()
 		c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "db_error")
-		c.recordAlert(alert, types.InsightsEventAlertRetried, types.InsightsReasonDBError)
+		c.recordAlert(alert, storage.InsightsEventAlertRetried, storage.InsightsReasonDBError)
 		return fmt.Errorf("failed to find open issue by correlation ID: %w", err)
 	}
 
@@ -574,7 +575,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 			// Non-retryable: the issue record in the DB is corrupt; retrying hits the same data.
 			alert.Ack()
 			c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "discarded")
-			c.recordAlert(alert, types.InsightsEventAlertDropped, types.InsightsReasonCorruptIssue)
+			c.recordAlert(alert, storage.InsightsEventAlertDropped, storage.InsightsReasonCorruptIssue)
 			return fmt.Errorf("failed to unmarshal issue body: %w", err)
 		}
 
@@ -582,7 +583,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 			// Non-retryable: corrupt DB state that retrying cannot repair.
 			alert.Ack()
 			c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "discarded")
-			c.recordAlert(alert, types.InsightsEventAlertDropped, types.InsightsReasonCorruptIssue)
+			c.recordAlert(alert, storage.InsightsEventAlertDropped, storage.InsightsReasonCorruptIssue)
 			return errors.New("issue has nil LastAlert after unmarshal")
 		}
 
@@ -590,7 +591,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 			// Transient: database or Slack API call failed; nack so the alert is retried.
 			alert.Nack()
 			c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "db_error")
-			c.recordAlert(alert, types.InsightsEventAlertRetried, types.InsightsReasonDBError)
+			c.recordAlert(alert, storage.InsightsEventAlertRetried, storage.InsightsReasonDBError)
 			return fmt.Errorf("failed to add alert to existing issue: %w", err)
 		}
 	} else {
@@ -598,7 +599,7 @@ func (c *channelManager) processAlert(ctx context.Context, alert *models.Alert) 
 			// Transient: database or Slack API call failed; nack so the alert is retried.
 			alert.Nack()
 			c.metrics.CounterInc(queueMessagesProcessedTotalMetric, "alert", "db_error")
-			c.recordAlert(alert, types.InsightsEventAlertRetried, types.InsightsReasonDBError)
+			c.recordAlert(alert, storage.InsightsEventAlertRetried, storage.InsightsReasonDBError)
 			return fmt.Errorf("failed to create new issue: %w", err)
 		}
 	}
@@ -738,7 +739,7 @@ func (c *channelManager) execCmd(ctx context.Context, cmd *models.Command) (*mod
 			return issue, false, fmt.Errorf("failed to save issue to database: %w", err)
 		}
 
-		c.recordResolveTransition(issue, wasResolved, types.InsightsReasonUser, cmd)
+		c.recordResolveTransition(issue, wasResolved, storage.InsightsReasonUser, cmd)
 	}
 
 	return issue, false, nil
@@ -767,7 +768,7 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 	// No processing state found means this is the first time we are processing this channel.
 	// Create a new processing state and proceed.
 	if processingState == nil {
-		processingState = types.NewChannelProcessingState(c.channelID)
+		processingState = storage.NewChannelProcessingState(c.channelID)
 		c.logger.Debug("No channel processing state found in database, creating a new one")
 	}
 
@@ -856,7 +857,7 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 	archivedCount := 0
 
 	// Insights events for archived and escalated issues are recorded after the issues are saved.
-	var pendingEvents []types.InsightsEvent
+	var pendingEvents []storage.InsightsEvent
 
 	// Archived issues whose Slack posts still show webhook buttons. The buttons are removed asynchronously, after the
 	// issues are saved (see sendRemoveArchivedButtonsCommands).
@@ -907,7 +908,7 @@ func (c *channelManager) processActiveIssues(ctx context.Context, minInterval ti
 		escalationResults = append(escalationResults, result)
 
 		if result.Changed && c.insights.Enabled() {
-			e := issue.InsightsEvent(types.InsightsEventIssueEscalated, "")
+			e := issue.InsightsEvent(storage.InsightsEventIssueEscalated, "")
 			e.PrevSeverity = result.PrevSeverity
 			pendingEvents = append(pendingEvents, e)
 		}
@@ -1081,7 +1082,7 @@ func (c *channelManager) addAlertToExistingIssue(ctx context.Context, issue *mod
 			}
 		}
 
-		return alertOutcome{eventType: types.InsightsEventAlertIgnored, reason: ignoreReason}, nil
+		return alertOutcome{eventType: storage.InsightsEventAlertIgnored, reason: ignoreReason}, nil
 	}
 
 	// Update the issue in Slack. Frequent updates are throttled, unless the update has a significant change. An alert
@@ -1099,13 +1100,13 @@ func (c *channelManager) addAlertToExistingIssue(ctx context.Context, issue *mod
 	c.counterAdd(alertsGroupedTotalMetric, 1)
 
 	if c.insights.Enabled() {
-		e := issue.InsightsEvent(types.InsightsEventIssueUpdated, "")
+		e := issue.InsightsEvent(storage.InsightsEventIssueUpdated, "")
 		e.PrevSeverity = prevSeverity
 		c.insights.Record(e)
-		c.recordResolveTransition(issue, wasResolved, types.InsightsReasonAlert, nil)
+		c.recordResolveTransition(issue, wasResolved, storage.InsightsReasonAlert, nil)
 	}
 
-	return alertOutcome{eventType: types.InsightsEventAlertGrouped}, nil
+	return alertOutcome{eventType: storage.InsightsEventAlertGrouped}, nil
 }
 
 // saveClearedPostClickState updates the Slack post (if the post-click state was visible) and saves the issue,
@@ -1132,7 +1133,7 @@ func (c *channelManager) createNewIssue(ctx context.Context, alert *models.Alert
 	if alert.IssueFollowUpEnabled && alert.Severity == types.AlertResolved {
 		logger.Info("Resolved alert ignored for new issue")
 		c.counterAdd(alertsResolvedWithoutIssueTotalMetric, 1)
-		return alertOutcome{eventType: types.InsightsEventAlertIgnored, reason: types.InsightsReasonResolvedWithoutIssue}, nil
+		return alertOutcome{eventType: storage.InsightsEventAlertIgnored, reason: storage.InsightsReasonResolvedWithoutIssue}, nil
 	}
 
 	issue := models.NewIssue(alert, c.logger)
@@ -1155,24 +1156,24 @@ func (c *channelManager) createNewIssue(ctx context.Context, alert *models.Alert
 		logger.Info("Fire-and-forget notification created")
 		c.counterAdd(fireAndForgetAlertsTotalMetric, 1)
 
-		return alertOutcome{eventType: types.InsightsEventAlertFireAndForget}, nil
+		return alertOutcome{eventType: storage.InsightsEventAlertFireAndForget}, nil
 	}
 
 	logger.Info("Issue created")
 	c.counterAdd(issuesCreatedTotalMetric, 1)
 
 	if c.insights.Enabled() {
-		e := issue.InsightsEvent(types.InsightsEventIssueCreated, "")
+		e := issue.InsightsEvent(storage.InsightsEventIssueCreated, "")
 		e.Time = issue.Created
 
 		if alert.NotificationDelaySeconds > 0 {
-			e.Values = map[string]float64{types.InsightsValueNotificationDelaySeconds: float64(alert.NotificationDelaySeconds)}
+			e.Values = map[string]float64{storage.InsightsValueNotificationDelaySeconds: float64(alert.NotificationDelaySeconds)}
 		}
 
 		c.insights.Record(e)
 	}
 
-	return alertOutcome{eventType: types.InsightsEventAlertNewIssue}, nil
+	return alertOutcome{eventType: storage.InsightsEventAlertNewIssue}, nil
 }
 
 func (c *channelManager) saveIssuesToDB(ctx context.Context, issues []*models.Issue) error {
@@ -1180,8 +1181,8 @@ func (c *channelManager) saveIssuesToDB(ctx context.Context, issues []*models.Is
 		return nil
 	}
 
-	// Convert issues to types.Issue slice for db.SaveIssues
-	issuesToUpdate := make([]types.Issue, len(issues))
+	// Convert issues to storage.Issue slice for db.SaveIssues
+	issuesToUpdate := make([]storage.Issue, len(issues))
 
 	for i, issue := range issues {
 		issuesToUpdate[i] = issue
@@ -1481,15 +1482,15 @@ func (c *channelManager) moveIssue(ctx context.Context, issue *models.Issue, tar
 	logger.Info("Issue moved to target channel")
 
 	if c.insights.Enabled() {
-		e := issue.InsightsEvent(types.InsightsEventIssueMoved, types.InsightsReasonUser)
+		e := issue.InsightsEvent(storage.InsightsEventIssueMoved, storage.InsightsReasonUser)
 		e.ChannelID = sourceChannel
 		e.RelatedChannelID = targetChannel
 
 		switch reason {
 		case models.MoveIssueReasonEscalation:
-			e.Reason = types.InsightsReasonEscalation
+			e.Reason = storage.InsightsReasonEscalation
 		case models.MoveIssueReasonHandoff:
-			e.Reason = types.InsightsReasonHandoff
+			e.Reason = storage.InsightsReasonHandoff
 			e.ActorName = username
 		case models.MoveIssueReasonUserCommand:
 			e.ActorName = username
@@ -1562,10 +1563,10 @@ func (c *channelManager) handleWebhook(ctx context.Context, issue *models.Issue,
 
 	// We do this in a separate goroutine to avoid blocking the command processing.
 	// The webhook may fail, in which case we log the error, inform the user and continue.
-	var event *types.InsightsEvent
+	var event *storage.InsightsEvent
 
 	if c.insights.Enabled() {
-		e := issue.InsightsEvent(types.InsightsEventWebhookSucceeded, "")
+		e := issue.InsightsEvent(storage.InsightsEventWebhookSucceeded, "")
 		e.Detail = webhook.ID
 		e.ActorID = cmd.UserID
 		e.ActorName = cmd.UserRealName
@@ -1686,7 +1687,7 @@ func (c *channelManager) releaseLock(lock ChannelLock) {
 // Handlers implementing [WebhookResultHandler] may return a result message (shown to the user on delivery) or a
 // [WebhookRejectedError] (shown to the user as a rejection). Rejections are reported as failed webhooks.
 func postWebhook(ctx context.Context, handler WebhookHandler, target string, data *types.WebhookCallback, logger types.Logger,
-	recorder *insights.Recorder, event *types.InsightsEvent, slackClient SlackClient, outcome *models.WebhookOutcome,
+	recorder *insights.Recorder, event *storage.InsightsEvent, slackClient SlackClient, outcome *models.WebhookOutcome,
 	sendResult func(context.Context, models.WebhookOutcomeStatus, *types.WebhookAfterClick),
 ) {
 	result, err := callWebhookHandler(ctx, handler, target, data, logger)
@@ -1731,7 +1732,7 @@ func postWebhook(ctx context.Context, handler WebhookHandler, target string, dat
 	if event != nil {
 		e := *event
 		if err != nil {
-			e.Type = types.InsightsEventWebhookFailed
+			e.Type = storage.InsightsEventWebhookFailed
 		}
 
 		recorder.Record(e)

@@ -9,28 +9,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/slackmgr/types"
+	"github.com/slackmgr/core/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // snapshotReader returns fake channel snapshots, newest first per channel, and records the list queries.
-func snapshotReader(snapshots map[string][]*types.InsightsEvent) (*fakeReader, func() []*types.InsightsListQuery) {
+func snapshotReader(snapshots map[string][]*storage.InsightsEvent) (*fakeReader, func() []*storage.InsightsListQuery) {
 	var (
 		mu      sync.Mutex
-		queries []*types.InsightsListQuery
+		queries []*storage.InsightsListQuery
 	)
 
 	reader := &fakeReader{
-		countFn: func(_ *types.InsightsCountQuery) []*types.InsightsCountRow {
-			rows := make([]*types.InsightsCountRow, 0, len(snapshots))
+		countFn: func(_ *storage.InsightsCountQuery) []*storage.InsightsCountRow {
+			rows := make([]*storage.InsightsCountRow, 0, len(snapshots))
 			for ch := range snapshots {
-				rows = append(rows, &types.InsightsCountRow{InsightsGroupKey: types.InsightsGroupKey{ChannelID: ch}, Count: 1})
+				rows = append(rows, &storage.InsightsCountRow{InsightsGroupKey: storage.InsightsGroupKey{ChannelID: ch}, Count: 1})
 			}
 
 			return rows
 		},
-		listFn: func(q *types.InsightsListQuery) *types.InsightsEventPage {
+		listFn: func(q *storage.InsightsListQuery) *storage.InsightsEventPage {
 			mu.Lock()
 			queries = append(queries, q)
 			mu.Unlock()
@@ -40,11 +40,11 @@ func snapshotReader(snapshots map[string][]*types.InsightsEvent) (*fakeReader, f
 				events = events[:q.Limit]
 			}
 
-			return &types.InsightsEventPage{Events: events}
+			return &storage.InsightsEventPage{Events: events}
 		},
 	}
 
-	return reader, func() []*types.InsightsListQuery {
+	return reader, func() []*storage.InsightsListQuery {
 		mu.Lock()
 		defer mu.Unlock()
 
@@ -58,11 +58,11 @@ func TestService_ChannelLabels(t *testing.T) {
 	t1 := testFrom.Add(time.Hour)
 	t0 := testFrom
 
-	stats := func(ch string, ts time.Time, detail, actorID, actorName string) *types.InsightsEvent {
-		return &types.InsightsEvent{Time: ts, Type: types.InsightsEventChannelStats, ChannelID: ch, Detail: detail, ActorID: actorID, ActorName: actorName}
+	stats := func(ch string, ts time.Time, detail, actorID, actorName string) *storage.InsightsEvent {
+		return &storage.InsightsEvent{Time: ts, Type: storage.InsightsEventChannelStats, ChannelID: ch, Detail: detail, ActorID: actorID, ActorName: actorName}
 	}
 
-	reader, queries := snapshotReader(map[string][]*types.InsightsEvent{
+	reader, queries := snapshotReader(map[string][]*storage.InsightsEvent{
 		"C1": {stats("C1", t1, "alerts-renamed", "", ""), stats("C1", t0, "alerts", "", "")},
 		// The latest snapshot has the channel ID as Detail (name unknown): an older name is used.
 		"C2": {stats("C2", t1, "C2", "", ""), stats("C2", t0, "team", "", "")},
@@ -86,12 +86,12 @@ func TestService_ChannelLabels(t *testing.T) {
 	}, labels)
 
 	require.Len(t, reader.countQueries, 1)
-	assert.Equal(t, []types.InsightsEventType{types.InsightsEventChannelStats}, reader.countQueries[0].Types)
+	assert.Equal(t, []storage.InsightsEventType{storage.InsightsEventChannelStats}, reader.countQueries[0].Types)
 
 	for _, q := range queries() {
 		assert.True(t, q.Descending)
 		assert.Equal(t, channelLabelsScan, q.Limit)
-		assert.Equal(t, []types.InsightsEventType{types.InsightsEventChannelStats}, q.Types)
+		assert.Equal(t, []storage.InsightsEventType{storage.InsightsEventChannelStats}, q.Types)
 		assert.Equal(t, testFrom, q.From)
 		assert.Equal(t, testTo, q.To)
 	}
@@ -100,9 +100,9 @@ func TestService_ChannelLabels(t *testing.T) {
 func TestService_ChannelLabels_SelectedChannels(t *testing.T) {
 	t.Parallel()
 
-	reader, queries := snapshotReader(map[string][]*types.InsightsEvent{
-		"C1": {{Time: testFrom, Type: types.InsightsEventChannelStats, ChannelID: "C1", Detail: "alerts"}},
-		"C2": {{Time: testFrom, Type: types.InsightsEventChannelStats, ChannelID: "C2", Detail: "other"}},
+	reader, queries := snapshotReader(map[string][]*storage.InsightsEvent{
+		"C1": {{Time: testFrom, Type: storage.InsightsEventChannelStats, ChannelID: "C1", Detail: "alerts"}},
+		"C2": {{Time: testFrom, Type: storage.InsightsEventChannelStats, ChannelID: "C2", Detail: "other"}},
 	})
 
 	s := New(reader)
@@ -118,10 +118,10 @@ func TestService_ChannelLabels_SelectedChannels(t *testing.T) {
 func TestService_ChannelLabels_DirectMessageRecipientMismatch(t *testing.T) {
 	t.Parallel()
 
-	reader, _ := snapshotReader(map[string][]*types.InsightsEvent{
+	reader, _ := snapshotReader(map[string][]*storage.InsightsEvent{
 		"D1": {
-			{Time: testFrom.Add(time.Hour), Type: types.InsightsEventChannelStats, ChannelID: "D1", ActorID: "U1"},
-			{Time: testFrom, Type: types.InsightsEventChannelStats, ChannelID: "D1", ActorID: "U2", ActorName: "Someone Else"},
+			{Time: testFrom.Add(time.Hour), Type: storage.InsightsEventChannelStats, ChannelID: "D1", ActorID: "U1"},
+			{Time: testFrom, Type: storage.InsightsEventChannelStats, ChannelID: "D1", ActorID: "U2", ActorName: "Someone Else"},
 		},
 	})
 
@@ -141,7 +141,7 @@ func TestService_ChannelLabels_Errors(t *testing.T) {
 		t.Parallel()
 
 		_, err := New(nil).ChannelLabels(context.Background(), Filter{From: testFrom, To: testTo})
-		require.ErrorIs(t, err, types.ErrInsightsNotSupported)
+		require.ErrorIs(t, err, storage.ErrInsightsNotSupported)
 	})
 
 	t.Run("clients filter", func(t *testing.T) {

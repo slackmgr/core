@@ -9,7 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/ksuid"
 	"github.com/slackmgr/core/config"
-	"github.com/slackmgr/types"
+	"github.com/slackmgr/core/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,16 +56,16 @@ func TestRateLimitLevels_RedisLimiterAcrossInstances(t *testing.T) {
 	events := append(instances[0].levels.flush(true), instances[1].levels.flush(true)...)
 	require.Len(t, events, 2)
 
-	lowest, burst, denied, checks := events[0].Values[types.InsightsValueRateLimitTokensMin], 0.0, 0.0, 0
+	lowest, burst, denied, checks := events[0].Values[storage.InsightsValueRateLimitTokensMin], 0.0, 0.0, 0
 
 	for _, e := range events {
 		assert.Equal(t, minute, e.Time)
-		assert.Equal(t, types.InsightsEventChannelRateLimit, e.Type)
+		assert.Equal(t, storage.InsightsEventChannelRateLimit, e.Type)
 		assert.Equal(t, "C1", e.ChannelID)
 
-		lowest = min(lowest, e.Values[types.InsightsValueRateLimitTokensMin])
-		burst = max(burst, e.Values[types.InsightsValueRateLimitBurst])
-		denied += e.Values[types.InsightsValueRateLimitDenied]
+		lowest = min(lowest, e.Values[storage.InsightsValueRateLimitTokensMin])
+		burst = max(burst, e.Values[storage.InsightsValueRateLimitBurst])
+		denied += e.Values[storage.InsightsValueRateLimitDenied]
 		checks += e.Count
 	}
 

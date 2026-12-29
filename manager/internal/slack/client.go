@@ -21,6 +21,7 @@ import (
 	"github.com/slackmgr/core/internal/models"
 	"github.com/slackmgr/core/manager/internal/slack/controllers"
 	"github.com/slackmgr/core/manager/internal/slack/views"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
@@ -67,7 +68,7 @@ var errWriteAheadSave = errors.New("failed to save issue before creating Slack p
 
 // IssueSaver saves an issue to the database. See [Client.SetIssueSaver].
 type IssueSaver interface {
-	SaveIssue(ctx context.Context, issue types.Issue) error
+	SaveIssue(ctx context.Context, issue storage.Issue) error
 }
 
 type FifoQueueProducer interface {
@@ -564,7 +565,7 @@ func (c *Client) Delete(ctx context.Context, issue *models.Issue, reason string,
 		logger.WithField("error", deleteOrUpdateErr.Error()).Info("Failed to delete Slack post for issue")
 	} else {
 		logger.Info("Delete Slack post")
-		c.recordPost(slackPostResultDeleted, types.InsightsEventSlackPostDeleted, "", issue)
+		c.recordPost(slackPostResultDeleted, storage.InsightsEventSlackPostDeleted, "", issue)
 	}
 
 	// The post is gone (or soft-deleted), and must not be adopted from a cached history lookup.
@@ -615,7 +616,7 @@ func (c *Client) RemoveArchivedButtons(ctx context.Context, issue *models.Issue)
 	}
 
 	logger.Info("Update Slack post")
-	c.recordPost(slackPostResultUpdated, types.InsightsEventSlackPostUpdated, string(action), issue)
+	c.recordPost(slackPostResultUpdated, storage.InsightsEventSlackPostUpdated, string(action), issue)
 
 	return nil
 }
@@ -882,7 +883,7 @@ func (c *Client) create(ctx context.Context, issue *models.Issue, reason string,
 	issue.RegisterSlackPostCreatedOrUpdated(postID, action, fingerprint)
 
 	logger.Info("Create Slack post")
-	c.recordPost(slackPostResultCreated, types.InsightsEventSlackPostCreated, string(action), issue)
+	c.recordPost(slackPostResultCreated, storage.InsightsEventSlackPostCreated, string(action), issue)
 
 	return nil
 }
@@ -926,7 +927,7 @@ func (c *Client) update(ctx context.Context, issue *models.Issue, reason string,
 	issue.RegisterSlackPostCreatedOrUpdated(postID, action, fingerprint)
 
 	logger.Info("Update Slack post")
-	c.recordPost(slackPostResultUpdated, types.InsightsEventSlackPostUpdated, string(action), issue)
+	c.recordPost(slackPostResultUpdated, storage.InsightsEventSlackPostUpdated, string(action), issue)
 
 	return nil
 }
@@ -1442,7 +1443,7 @@ func avoidCuttingToken(s string, cut int) int {
 }
 
 // recordPost counts a Slack post operation, and records an insights event for it if insights are enabled.
-func (c *Client) recordPost(result string, eventType types.InsightsEventType, reason string, issue *models.Issue) {
+func (c *Client) recordPost(result string, eventType storage.InsightsEventType, reason string, issue *models.Issue) {
 	c.metrics.CounterInc(slackPostsTotalMetric, result)
 
 	if !c.insights.Enabled() || issue == nil || issue.LastAlert == nil {
@@ -1454,22 +1455,22 @@ func (c *Client) recordPost(result string, eventType types.InsightsEventType, re
 
 // recordPostFailure records a failed Slack post operation, classifying the Slack error.
 func (c *Client) recordPostFailure(issue *models.Issue, err error) {
-	c.recordPost(slackPostResultFailed, types.InsightsEventSlackPostFailed, postFailureReason(err), issue)
+	c.recordPost(slackPostResultFailed, storage.InsightsEventSlackPostFailed, postFailureReason(err), issue)
 }
 
-// postFailureReason classifies a Slack API error as one of the types.InsightsReason* values for failed posts.
+// postFailureReason classifies a Slack API error as one of the storage.InsightsReason* values for failed posts.
 func postFailureReason(err error) string {
 	switch internal.ClassifySlackError(err) { //nolint:exhaustive // Remaining classes map to the default reason
 	case internal.SlackErrorClassChannelUnavailable:
-		return types.InsightsReasonChannelUnavailable
+		return storage.InsightsReasonChannelUnavailable
 	case internal.SlackErrorClassInvalidContent:
-		return types.InsightsReasonInvalidBlocks
+		return storage.InsightsReasonInvalidBlocks
 	case internal.SlackErrorClassNotInChannel:
-		return types.InsightsReasonNotInChannel
+		return storage.InsightsReasonNotInChannel
 	case internal.SlackErrorClassMessageUnavailable:
-		return types.InsightsReasonMessageNotFound
+		return storage.InsightsReasonMessageNotFound
 	default:
-		return types.InsightsReasonAPIError
+		return storage.InsightsReasonAPIError
 	}
 }
 

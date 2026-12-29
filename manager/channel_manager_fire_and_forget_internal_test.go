@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,13 +61,13 @@ func TestChannelManager_FireAndForget_NewAlert(t *testing.T) {
 
 			assert.True(t, *acked)
 
-			outcomes := sink.ofType(types.InsightsEventAlertFireAndForget)
+			outcomes := sink.ofType(storage.InsightsEventAlertFireAndForget)
 			require.Len(t, outcomes, 1)
 			assert.Equal(t, insightsTestChannel, outcomes[0].ChannelID)
 			assert.Equal(t, tt.alert.CorrelationID, outcomes[0].CorrelationID)
 
-			assert.Empty(t, sink.ofType(types.InsightsEventAlertNewIssue), "fire-and-forget is not a new issue")
-			assert.Empty(t, sink.ofType(types.InsightsEventIssueCreated), "fire-and-forget is not an issue")
+			assert.Empty(t, sink.ofType(storage.InsightsEventAlertNewIssue), "fire-and-forget is not a new issue")
+			assert.Empty(t, sink.ofType(storage.InsightsEventIssueCreated), "fire-and-forget is not an issue")
 
 			assert.InDelta(t, 1, metrics.counter(fireAndForgetAlertsTotalMetric, "alerts"), 0)
 			assert.InDelta(t, 0, metrics.counter(issuesCreatedTotalMetric, "alerts"), 0)
@@ -92,11 +93,11 @@ func TestChannelManager_FireAndForget_RepeatedAlertIgnored(t *testing.T) {
 
 	flush(recorder)
 
-	ignored := sink.ofType(types.InsightsEventAlertIgnored)
+	ignored := sink.ofType(storage.InsightsEventAlertIgnored)
 	require.Len(t, ignored, 1)
-	assert.Equal(t, types.InsightsReasonFollowUpDisabled, ignored[0].Reason)
-	assert.Empty(t, sink.ofType(types.InsightsEventIssueUpdated))
-	assert.Empty(t, sink.ofType(types.InsightsEventAlertFireAndForget))
+	assert.Equal(t, storage.InsightsReasonFollowUpDisabled, ignored[0].Reason)
+	assert.Empty(t, sink.ofType(storage.InsightsEventIssueUpdated))
+	assert.Empty(t, sink.ofType(storage.InsightsEventAlertFireAndForget))
 }
 
 func TestChannelManager_FireAndForget_ProcessActiveIssues(t *testing.T) {
@@ -138,7 +139,7 @@ func TestChannelManager_FireAndForget_ProcessActiveIssues(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, state.OpenIssues, "persisted open issues exclude fire-and-forget issues")
 
-	archived := sink.ofType(types.InsightsEventIssueArchived)
+	archived := sink.ofType(storage.InsightsEventIssueArchived)
 	require.Len(t, archived, 1, "fire-and-forget issues have no archived event")
 	assert.Equal(t, "archivable", archived[0].IssueID)
 	assert.InDelta(t, 1, metrics.counter(issuesArchivedTotalMetric, "alerts"), 0)
@@ -147,12 +148,12 @@ func TestChannelManager_FireAndForget_ProcessActiveIssues(t *testing.T) {
 	require.True(t, ok)
 	assert.InDelta(t, 1, gauge, 0, "open issues gauge excludes fire-and-forget issues")
 
-	stats := sink.ofType(types.InsightsEventChannelStats)
+	stats := sink.ofType(storage.InsightsEventChannelStats)
 	require.Len(t, stats, 1)
 	assert.Equal(t, 1, stats[0].Count)
-	assert.InDelta(t, 1, stats[0].Values[types.InsightsValueOpen], 0)
-	assert.InDelta(t, 1, stats[0].Values[types.InsightsValueAlerting], 0)
-	assert.InDelta(t, 0, stats[0].Values[types.InsightsValueResolved], 0)
+	assert.InDelta(t, 1, stats[0].Values[storage.InsightsValueOpen], 0)
+	assert.InDelta(t, 1, stats[0].Values[storage.InsightsValueAlerting], 0)
+	assert.InDelta(t, 0, stats[0].Values[storage.InsightsValueResolved], 0)
 }
 
 func TestChannelManager_FireAndForget_OnlyFireAndForgetIssues(t *testing.T) {
@@ -184,5 +185,5 @@ func TestChannelManager_FireAndForget_OnlyFireAndForgetIssues(t *testing.T) {
 	require.True(t, ok)
 	assert.InDelta(t, 0, gauge, 0)
 
-	assert.Empty(t, sink.ofType(types.InsightsEventChannelStats), "a channel without open issues has no snapshot")
+	assert.Empty(t, sink.ofType(storage.InsightsEventChannelStats), "a channel without open issues has no snapshot")
 }

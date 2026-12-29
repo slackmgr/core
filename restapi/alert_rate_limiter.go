@@ -38,7 +38,7 @@ type RateLimitResult struct {
 
 	// Remaining is the number of whole tokens left in the bucket after the call. When Allowed is false, no tokens
 	// were taken, so it is the level found by the call. The [Server] records it in insights
-	// ([types.InsightsEventChannelRateLimit]).
+	// ([storage.InsightsEventChannelRateLimit]).
 	Remaining int
 
 	// RetryAfter is how long to wait until the channel has enough tokens. It is only set when

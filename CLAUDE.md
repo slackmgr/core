@@ -15,7 +15,7 @@ make init              # go mod tidy - download/clean dependencies
 make test              # Full test suite: gosec, go fmt, go test -race ./..., go vet
 make lint              # golangci-lint run
 make lint-fix          # golangci-lint run --fix
-make test-integration  # Integration tests with build tag
+make test-integration  # Integration tests with build tag (start Postgres and Redis with `docker compose up -d`)
 
 # Run a single test
 go test -v -run TestName ./path/to/package
@@ -174,25 +174,35 @@ manager.Run(ctx)
 - `internal/models/` - Core data structures (Issue, Alert, Command, IssueCollection), shared by `manager` and `insights`
 - `manager/internal/slack/` - Slack integration layer with controllers for different event types
 - `manager/internal/slack/views/` - Slack UI components (modals, message blocks)
-- `insights/` - Insights `Recorder` (async, isolated event recording used by manager and API) and read `Service` (dashboard queries on a `types.InsightsReader`)
+- `insights/` - Insights `Recorder` (async, isolated event recording used by manager and API) and read `Service` (dashboard queries on a `storage.InsightsReader`)
+- `storage/` - Types shared by the manager and the database: `Issue`, `MoveMapping`, `ChannelProcessingState`, the insights events, queries and interfaces, and `InMemoryDB`
+- `postgres/` - The PostgreSQL implementation of `manager.DB`, see `postgres/CLAUDE.md`
 - `config/` - Configuration structures for API and Manager
 - `internal/` - Shared internal utilities (cache, encryption, channel summary, low-level Slack API wrapper)
 
 ## Key Dependencies
 
-- `github.com/slackmgr/types` - Common interfaces (`Logger`, `DB`, `Metrics`) shared across services
+- `github.com/slackmgr/types` - Interfaces and types shared with plugins and alert clients (`Logger`, `Metrics`, `Alert`, `Webhook`, ...). Nothing about the database belongs there
 - `github.com/gin-gonic/gin` - HTTP web framework for REST API
 - `github.com/slack-go/slack` - Slack API client and Socket Mode
 - `github.com/eko/gocache` - Caching abstraction with Redis backend
 - `github.com/bsm/redislock` - Distributed locking for multi-instance deployments
+- `github.com/jackc/pgx/v5` - PostgreSQL driver, only used by `postgres/`
 - `github.com/stretchr/testify` - Testing assertions and mocks
+
+## Database
+
+- The interface is `manager.DB` (`manager/db.go`), defined where it is used, with only the methods that the manager calls. `insights` has its own small interface, `IssueReader`.
+- Dependency direction: `manager`, `restapi`, `insights` and `postgres` import `storage`. Nothing except tests may import `postgres` or pgx, and `postgres` may not import `manager`, `restapi` or `insights` (enforced by `depguard`). This keeps the PostgreSQL driver out of the binary of applications with their own database.
+- The checks that `postgres.Client` and `storage.InMemoryDB` implement `manager.DB` are in their tests (`postgres/interface_test.go`, `storage/in_memory_db_test.go`).
+- `postgres` is the only production implementation, and is meant to stay so.
 
 ## Insights
 
 - Emit sites must never block, allocate heavily, or do extra I/O: guard with `recorder.Enabled()`, build events only from in-memory data (`models.Issue.InsightsEvent`, `models.Alert.InsightsEvent`), and call `Record` (non-blocking). A nil `*insights.Recorder` is valid.
 - The recorder sink is discovered on the raw DB in `Manager.Run`, before the DB cache middleware wraps it.
 - Events built from an alert or issue carry `Client` = `EffectiveClient()` of the alert (for issues, `LastAlert`). Build them with the `models` constructors (or `restapi.alertInsightsEvent` for intake events) so this is never missed.
-- Event types, reasons and value keys live in `github.com/slackmgr/types` (`InsightsEvent*`, `InsightsReason*`, `InsightsValue*`); add new ones there first.
+- Event types, reasons and value keys live in `storage/insights_event.go` (`InsightsEvent*`, `InsightsReason*`, `InsightsValue*`).
 
 ## Slack Mentions
 
@@ -212,7 +222,8 @@ manager.Run(ctx)
 
 - Uses `github.com/stretchr/testify` for assertions
 - Internal unit tests named `*_internal_test.go`
-- 5-second timeout on all tests
+- 5-second timeout on all unit tests
+- Integration tests (build tag `integration`) need Postgres and Redis, and run in the `Integration` CI job. Packages are tested in parallel, so each must use its own table names. `manager/postgres_integration_internal_test.go` tests the manager against the real database
 - Security scanning via gosec included in test suite
 
 ## Agent Instructions: Go Development Standards

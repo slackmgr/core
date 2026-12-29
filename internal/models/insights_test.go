@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,7 +22,7 @@ func TestAddAlertWithReason(t *testing.T) {
 
 		updated, reason := issue.AddAlertWithReason(older, logger)
 		assert.False(t, updated)
-		assert.Equal(t, types.InsightsReasonNotNewer, reason)
+		assert.Equal(t, storage.InsightsReasonNotNewer, reason)
 	})
 
 	t.Run("already resolved", func(t *testing.T) {
@@ -35,7 +36,7 @@ func TestAddAlertWithReason(t *testing.T) {
 
 		updated, reason := issue.AddAlertWithReason(next, logger)
 		assert.False(t, updated)
-		assert.Equal(t, types.InsightsReasonAlreadyResolved, reason)
+		assert.Equal(t, storage.InsightsReasonAlreadyResolved, reason)
 	})
 
 	t.Run("follow-up disabled", func(t *testing.T) {
@@ -48,7 +49,7 @@ func TestAddAlertWithReason(t *testing.T) {
 
 		updated, reason := issue.AddAlertWithReason(next, logger)
 		assert.False(t, updated)
-		assert.Equal(t, types.InsightsReasonFollowUpDisabled, reason)
+		assert.Equal(t, storage.InsightsReasonFollowUpDisabled, reason)
 	})
 
 	t.Run("reopen increments reopen count", func(t *testing.T) {
@@ -124,13 +125,13 @@ func TestAlert_InsightsEvent(t *testing.T) {
 	alert.Author = "a"
 	alert.Type = "t"
 
-	e := alert.InsightsEvent(types.InsightsEventAlertGrouped, "r", "C12345")
-	assert.Equal(t, types.InsightsEvent{
-		Type: types.InsightsEventAlertGrouped, Reason: "r", ChannelID: "C12345", CorrelationID: alert.CorrelationID,
+	e := alert.InsightsEvent(storage.InsightsEventAlertGrouped, "r", "C12345")
+	assert.Equal(t, storage.InsightsEvent{
+		Type: storage.InsightsEventAlertGrouped, Reason: "r", ChannelID: "C12345", CorrelationID: alert.CorrelationID,
 		Severity: types.AlertError, RouteKey: "rk", AlertType: "t", Host: "h", Author: "a", Client: types.UnknownClient,
 	}, e)
 
-	e = alert.InsightsEvent(types.InsightsEventAlertGrouped, "", "C_MOVED")
+	e = alert.InsightsEvent(storage.InsightsEventAlertGrouped, "", "C_MOVED")
 	assert.Equal(t, "C12345", e.RelatedChannelID, "original channel when redirected by a move mapping")
 }
 
@@ -148,7 +149,7 @@ func TestAlert_InsightsEvent_Client(t *testing.T) {
 			alert := createTestAlert()
 			alert.Client, alert.Username = tt.client, tt.username
 
-			assert.Equal(t, tt.want, alert.InsightsEvent(types.InsightsEventAlertNewIssue, "", "C12345").Client)
+			assert.Equal(t, tt.want, alert.InsightsEvent(storage.InsightsEventAlertNewIssue, "", "C12345").Client)
 		})
 	}
 }
@@ -159,12 +160,12 @@ func TestIssue_InsightsEvent_ClientOfLastAlert(t *testing.T) {
 	first.Client = "first-client"
 	issue := NewIssue(first, logger)
 
-	assert.Equal(t, "first-client", issue.InsightsEvent(types.InsightsEventIssueCreated, "").Client)
+	assert.Equal(t, "first-client", issue.InsightsEvent(storage.InsightsEventIssueCreated, "").Client)
 	assert.Equal(t, "first-client", issue.ArchivedInsightsEvent(time.Now()).Client)
 
 	issue.LastAlert.Client = ""
 	issue.LastAlert.Username = "Bot"
-	assert.Equal(t, "Bot", issue.InsightsEvent(types.InsightsEventIssueUpdated, "").Client, "username fallback of the last alert")
+	assert.Equal(t, "Bot", issue.InsightsEvent(storage.InsightsEventIssueUpdated, "").Client, "username fallback of the last alert")
 }
 
 func TestIssue_Resolution(t *testing.T) {
@@ -175,11 +176,11 @@ func TestIssue_Resolution(t *testing.T) {
 		mutate func(issue *Issue)
 		want   string
 	}{
-		{"terminated", func(i *Issue) { i.IsEmojiTerminated = true }, types.InsightsReasonTerminated},
-		{"user resolved", func(i *Issue) { i.IsEmojiResolved = true }, types.InsightsReasonUserResolved},
-		{"alert resolved", func(i *Issue) { i.LastAlert.Severity = types.AlertResolved }, types.InsightsReasonAlertResolved},
-		{"inconclusive", func(i *Issue) { i.LastAlert.AutoResolveAsInconclusive = true }, types.InsightsReasonAutoResolvedInconclusive},
-		{"auto resolved", func(_ *Issue) {}, types.InsightsReasonAutoResolved},
+		{"terminated", func(i *Issue) { i.IsEmojiTerminated = true }, storage.InsightsReasonTerminated},
+		{"user resolved", func(i *Issue) { i.IsEmojiResolved = true }, storage.InsightsReasonUserResolved},
+		{"alert resolved", func(i *Issue) { i.LastAlert.Severity = types.AlertResolved }, storage.InsightsReasonAlertResolved},
+		{"inconclusive", func(i *Issue) { i.LastAlert.AutoResolveAsInconclusive = true }, storage.InsightsReasonAutoResolvedInconclusive},
+		{"auto resolved", func(_ *Issue) {}, storage.InsightsReasonAutoResolved},
 	}
 
 	for _, tt := range tests {
@@ -205,16 +206,16 @@ func TestIssue_ArchivedInsightsEvent(t *testing.T) {
 	archivedAt := created.Add(time.Hour)
 	e := issue.ArchivedInsightsEvent(archivedAt)
 
-	assert.Equal(t, types.InsightsEventIssueArchived, e.Type)
-	assert.Equal(t, types.InsightsReasonUserResolved, e.Reason)
+	assert.Equal(t, storage.InsightsEventIssueArchived, e.Type)
+	assert.Equal(t, storage.InsightsReasonUserResolved, e.Reason)
 	assert.Equal(t, archivedAt, e.Time)
 	assert.Equal(t, issue.ID, e.IssueID)
-	assert.InDelta(t, 3600, e.Values[types.InsightsValueOpenSeconds], 0.001)
-	assert.InDelta(t, 1800, e.Values[types.InsightsValueTimeToResolveSeconds], 0.001)
-	assert.InDelta(t, 600, e.Values[types.InsightsValueTimeToFirstInvestigationSeconds], 0.001)
-	assert.InDelta(t, 1, e.Values[types.InsightsValueAlertCount], 0)
-	assert.InDelta(t, 2, e.Values[types.InsightsValueReopenCount], 0)
-	assert.InDelta(t, 1, e.Values[types.InsightsValueNotified], 0)
+	assert.InDelta(t, 3600, e.Values[storage.InsightsValueOpenSeconds], 0.001)
+	assert.InDelta(t, 1800, e.Values[storage.InsightsValueTimeToResolveSeconds], 0.001)
+	assert.InDelta(t, 600, e.Values[storage.InsightsValueTimeToFirstInvestigationSeconds], 0.001)
+	assert.InDelta(t, 1, e.Values[storage.InsightsValueAlertCount], 0)
+	assert.InDelta(t, 2, e.Values[storage.InsightsValueReopenCount], 0)
+	assert.InDelta(t, 1, e.Values[storage.InsightsValueNotified], 0)
 
 	// Terminated issues have no time to resolve; uninvestigated issues no time to first investigation.
 	issue.IsEmojiTerminated = true
@@ -222,9 +223,9 @@ func TestIssue_ArchivedInsightsEvent(t *testing.T) {
 	issue.SlackAlertSentAtLeastOnce = false
 
 	e = issue.ArchivedInsightsEvent(archivedAt)
-	assert.NotContains(t, e.Values, types.InsightsValueTimeToResolveSeconds)
-	assert.NotContains(t, e.Values, types.InsightsValueTimeToFirstInvestigationSeconds)
-	assert.InDelta(t, 0, e.Values[types.InsightsValueNotified], 0)
+	assert.NotContains(t, e.Values, storage.InsightsValueTimeToResolveSeconds)
+	assert.NotContains(t, e.Values, storage.InsightsValueTimeToFirstInvestigationSeconds)
+	assert.InDelta(t, 0, e.Values[storage.InsightsValueNotified], 0)
 }
 
 func TestIssue_ResolveTakesEffectImmediately(t *testing.T) {

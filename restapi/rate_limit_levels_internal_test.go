@@ -12,6 +12,7 @@ import (
 
 	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/insights"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -30,25 +31,25 @@ func newTestRateLimitLevels() (*rateLimitLevels, *fakeClock) {
 }
 
 // rateLimitEvent returns the expected channel rate limit event.
-func rateLimitEvent(channel string, start time.Time, checks, minTokens, burst, denied int) types.InsightsEvent {
-	return types.InsightsEvent{
+func rateLimitEvent(channel string, start time.Time, checks, minTokens, burst, denied int) storage.InsightsEvent {
+	return storage.InsightsEvent{
 		Time:      start,
-		Type:      types.InsightsEventChannelRateLimit,
+		Type:      storage.InsightsEventChannelRateLimit,
 		ChannelID: channel,
 		Count:     checks,
 		Values: map[string]float64{
-			types.InsightsValueRateLimitTokensMin: float64(minTokens),
-			types.InsightsValueRateLimitBurst:     float64(burst),
-			types.InsightsValueRateLimitDenied:    float64(denied),
+			storage.InsightsValueRateLimitTokensMin: float64(minTokens),
+			storage.InsightsValueRateLimitBurst:     float64(burst),
+			storage.InsightsValueRateLimitDenied:    float64(denied),
 		},
 	}
 }
 
 // byChannel returns the events keyed by channel, failing on duplicates.
-func byChannel(t *testing.T, events []types.InsightsEvent) map[string]types.InsightsEvent {
+func byChannel(t *testing.T, events []storage.InsightsEvent) map[string]storage.InsightsEvent {
 	t.Helper()
 
-	result := make(map[string]types.InsightsEvent, len(events))
+	result := make(map[string]storage.InsightsEvent, len(events))
 
 	for _, e := range events {
 		_, dup := result[e.ChannelID]
@@ -67,7 +68,7 @@ func TestRateLimitLevels_Observe(t *testing.T) {
 		results []map[string]RateLimitResult
 		limited []string
 		burst   []int
-		want    map[string]types.InsightsEvent
+		want    map[string]storage.InsightsEvent
 	}{
 		{
 			name: "keeps the lowest level of the minute",
@@ -76,7 +77,7 @@ func TestRateLimitLevels_Observe(t *testing.T) {
 				{"C1": {Allowed: true, Remaining: 4}},
 				{"C1": {Allowed: true, Remaining: 12}},
 			},
-			want: map[string]types.InsightsEvent{"C1": rateLimitEvent("C1", rateLimitLevelsStart, 3, 4, 40, 0)},
+			want: map[string]storage.InsightsEvent{"C1": rateLimitEvent("C1", rateLimitLevelsStart, 3, 4, 40, 0)},
 		},
 		{
 			name: "records the level of a rate limited check and counts it as denied",
@@ -85,7 +86,7 @@ func TestRateLimitLevels_Observe(t *testing.T) {
 				{"C1": {Allowed: false, Remaining: 2, RetryAfter: 3 * time.Second}},
 			},
 			limited: []string{"", "C1"},
-			want:    map[string]types.InsightsEvent{"C1": rateLimitEvent("C1", rateLimitLevelsStart, 2, 2, 40, 1)},
+			want:    map[string]storage.InsightsEvent{"C1": rateLimitEvent("C1", rateLimitLevelsStart, 2, 2, 40, 1)},
 		},
 		{
 			name: "only the channels with too few tokens are denied in a rejected request",
@@ -97,7 +98,7 @@ func TestRateLimitLevels_Observe(t *testing.T) {
 				},
 			},
 			limited: []string{"C2"},
-			want: map[string]types.InsightsEvent{
+			want: map[string]storage.InsightsEvent{
 				"C1": rateLimitEvent("C1", rateLimitLevelsStart, 1, 1, 40, 1),
 				"C2": rateLimitEvent("C2", rateLimitLevelsStart, 1, 2, 40, 1),
 				"C3": rateLimitEvent("C3", rateLimitLevelsStart, 1, 25, 40, 0),
@@ -109,7 +110,7 @@ func TestRateLimitLevels_Observe(t *testing.T) {
 				{"C1": {Allowed: false, Remaining: 0}},
 			},
 			limited: []string{"C1"},
-			want:    map[string]types.InsightsEvent{"C1": rateLimitEvent("C1", rateLimitLevelsStart, 1, 0, 40, 1)},
+			want:    map[string]storage.InsightsEvent{"C1": rateLimitEvent("C1", rateLimitLevelsStart, 1, 0, 40, 1)},
 		},
 		{
 			name: "keeps the largest burst",
@@ -118,7 +119,7 @@ func TestRateLimitLevels_Observe(t *testing.T) {
 				{"C1": {Allowed: true, Remaining: 19}},
 			},
 			burst: []int{30, 50},
-			want:  map[string]types.InsightsEvent{"C1": rateLimitEvent("C1", rateLimitLevelsStart, 2, 19, 50, 0)},
+			want:  map[string]storage.InsightsEvent{"C1": rateLimitEvent("C1", rateLimitLevelsStart, 2, 19, 50, 0)},
 		},
 	}
 
@@ -158,14 +159,14 @@ func TestRateLimitLevels_WindowRollover(t *testing.T) {
 	clock.Advance(time.Minute)
 
 	ended := l.observe(map[string]RateLimitResult{"C1": {Allowed: true, Remaining: 20}}, 40, "")
-	assert.Equal(t, []types.InsightsEvent{rateLimitEvent("C1", rateLimitLevelsStart, 1, 3, 40, 0)}, ended)
+	assert.Equal(t, []storage.InsightsEvent{rateLimitEvent("C1", rateLimitLevelsStart, 1, 3, 40, 0)}, ended)
 
 	// A flush records the ended window of C2, and keeps the current window of C1.
-	assert.Equal(t, []types.InsightsEvent{rateLimitEvent("C2", rateLimitLevelsStart, 1, 8, 40, 0)}, l.flush(false))
+	assert.Equal(t, []storage.InsightsEvent{rateLimitEvent("C2", rateLimitLevelsStart, 1, 8, 40, 0)}, l.flush(false))
 	assert.Empty(t, l.flush(false))
 
 	// The new window of C1 starts with the level of its first check.
-	assert.Equal(t, []types.InsightsEvent{rateLimitEvent("C1", rateLimitLevelsStart.Add(time.Minute), 1, 20, 40, 0)}, l.flush(true))
+	assert.Equal(t, []storage.InsightsEvent{rateLimitEvent("C1", rateLimitLevelsStart.Add(time.Minute), 1, 20, 40, 0)}, l.flush(true))
 	assert.Empty(t, l.flush(true))
 }
 
@@ -194,7 +195,7 @@ func TestRateLimitLevels_Run(t *testing.T) {
 
 	var (
 		mu       sync.Mutex
-		recorded []types.InsightsEvent
+		recorded []storage.InsightsEvent
 	)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -203,7 +204,7 @@ func TestRateLimitLevels_Run(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		l.run(ctx, func(events ...types.InsightsEvent) {
+		l.run(ctx, func(events ...storage.InsightsEvent) {
 			mu.Lock()
 			defer mu.Unlock()
 
@@ -249,7 +250,7 @@ func TestRateLimitLevels_LocalLimiter(t *testing.T) {
 	clock.Advance(30 * time.Second) // full again
 	take(1)                         // 9 left
 
-	assert.Equal(t, []types.InsightsEvent{rateLimitEvent("C1", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), 4, 1, 10, 1)}, levels.flush(true))
+	assert.Equal(t, []storage.InsightsEvent{rateLimitEvent("C1", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), 4, 1, 10, 1)}, levels.flush(true))
 }
 
 // newRateLimitLevelsTestServer returns a test server with a bucket of 3 alerts per channel that barely refills, a
@@ -308,15 +309,15 @@ func TestServer_HandleAlerts_RateLimitLevels(t *testing.T) {
 	assert.Equal(t, http.StatusAccepted, postAlerts(t, server, alertsBody(t, "C123", "C456")))                // C123: 0 left, C456: 2 left
 
 	// Nothing is recorded until the minute ends (or the server shuts down).
-	assert.Empty(t, sink.byType()[types.InsightsEventChannelRateLimit])
+	assert.Empty(t, sink.byType()[storage.InsightsEventChannelRateLimit])
 
 	server.recordInsights(server.rateLimitLevels.flush(true)...)
 	server.insights.Shutdown(time.Second)
 
-	assert.Equal(t, map[string]types.InsightsEvent{
+	assert.Equal(t, map[string]storage.InsightsEvent{
 		"C123": rateLimitEvent("C123", rateLimitLevelsStart, 3, 0, 3, 1),
 		"C456": rateLimitEvent("C456", rateLimitLevelsStart, 2, 2, 3, 0),
-	}, byChannel(t, sink.byType()[types.InsightsEventChannelRateLimit]))
+	}, byChannel(t, sink.byType()[storage.InsightsEventChannelRateLimit]))
 }
 
 func TestServer_HandleAlerts_RateLimitLevels_NotRecorded(t *testing.T) {
@@ -334,8 +335,8 @@ func TestServer_HandleAlerts_RateLimitLevels_NotRecorded(t *testing.T) {
 		server.insights.Shutdown(time.Second)
 
 		events := sink.byType()
-		assert.Len(t, events[types.InsightsEventAlertQueued], 1)
-		assert.Empty(t, events[types.InsightsEventChannelRateLimit])
+		assert.Len(t, events[storage.InsightsEventAlertQueued], 1)
+		assert.Empty(t, events[storage.InsightsEventChannelRateLimit])
 	})
 
 	t.Run("when insights are disabled", func(t *testing.T) {
@@ -365,7 +366,7 @@ func TestServer_HandleAlerts_RateLimitLevels_RecordsEndedMinute(t *testing.T) {
 
 	server.insights.Shutdown(time.Second)
 
-	assert.Equal(t, []types.InsightsEvent{rateLimitEvent("C123", rateLimitLevelsStart, 1, 2, 3, 0)}, sink.byType()[types.InsightsEventChannelRateLimit])
+	assert.Equal(t, []storage.InsightsEvent{rateLimitEvent("C123", rateLimitLevelsStart, 1, 2, 3, 0)}, sink.byType()[storage.InsightsEventChannelRateLimit])
 }
 
 // freePort returns a TCP port that is free right now.
@@ -432,8 +433,8 @@ func TestServer_Run_RecordsRateLimitLevels(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, <-done, context.Canceled)
 
-	assert.Equal(t, map[string]types.InsightsEvent{
+	assert.Equal(t, map[string]storage.InsightsEvent{
 		"C1": rateLimitEvent("C1", rateLimitLevelsStart, 1, 5, 40, 0),
 		"C2": rateLimitEvent("C2", rateLimitLevelsStart.Add(time.Minute), 1, 9, 40, 0),
-	}, byChannel(t, sink.byType()[types.InsightsEventChannelRateLimit]))
+	}, byChannel(t, sink.byType()[storage.InsightsEventChannelRateLimit]))
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/slackmgr/core/insights"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -271,13 +272,13 @@ func TestServer_RunRawAlertConsumer_RejectionMetrics(t *testing.T) {
 	assert.InDelta(t, 1.0, metrics.counter(alertsRejectedTotalMetric, rejectReasonChannelArchived), 0)
 }
 
-// memorySink is a types.InsightsSink that stores events in memory.
+// memorySink is a storage.InsightsSink that stores events in memory.
 type memorySink struct {
 	mu     sync.Mutex
-	events []types.InsightsEvent
+	events []storage.InsightsEvent
 }
 
-func (s *memorySink) WriteInsightsEvents(_ context.Context, events []types.InsightsEvent) error {
+func (s *memorySink) WriteInsightsEvents(_ context.Context, events []storage.InsightsEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -286,11 +287,11 @@ func (s *memorySink) WriteInsightsEvents(_ context.Context, events []types.Insig
 	return nil
 }
 
-func (s *memorySink) byType() map[types.InsightsEventType][]types.InsightsEvent {
+func (s *memorySink) byType() map[storage.InsightsEventType][]storage.InsightsEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	result := map[types.InsightsEventType][]types.InsightsEvent{}
+	result := map[storage.InsightsEventType][]storage.InsightsEvent{}
 	for _, e := range s.events {
 		result[e.Type] = append(result[e.Type], e)
 	}
@@ -335,21 +336,21 @@ func TestServer_HandleAlerts_InsightsEvents(t *testing.T) {
 
 	events := sink.byType()
 
-	require.Len(t, events[types.InsightsEventAlertQueued], 1)
-	assert.Equal(t, "corr-b", events[types.InsightsEventAlertQueued][0].CorrelationID)
-	assert.Equal(t, "C123", events[types.InsightsEventAlertQueued][0].ChannelID)
-	assert.Equal(t, "rk", events[types.InsightsEventAlertQueued][0].RouteKey)
-	assert.Equal(t, "prometheus", events[types.InsightsEventAlertQueued][0].Client)
+	require.Len(t, events[storage.InsightsEventAlertQueued], 1)
+	assert.Equal(t, "corr-b", events[storage.InsightsEventAlertQueued][0].CorrelationID)
+	assert.Equal(t, "C123", events[storage.InsightsEventAlertQueued][0].ChannelID)
+	assert.Equal(t, "rk", events[storage.InsightsEventAlertQueued][0].RouteKey)
+	assert.Equal(t, "prometheus", events[storage.InsightsEventAlertQueued][0].Client)
 
 	// The queued alert carries the cleaned client to the manager.
 	queued := queue.Calls[0].Arguments.String(3)
 	assert.Contains(t, queued, `"client":"prometheus"`)
 
-	require.Len(t, events[types.InsightsEventAlertFiltered], 1)
-	assert.Equal(t, filterReasonIgnoreTerm, events[types.InsightsEventAlertFiltered][0].Reason)
-	assert.Equal(t, "Noisy Bot", events[types.InsightsEventAlertFiltered][0].Client)
+	require.Len(t, events[storage.InsightsEventAlertFiltered], 1)
+	assert.Equal(t, filterReasonIgnoreTerm, events[storage.InsightsEventAlertFiltered][0].Reason)
+	assert.Equal(t, "Noisy Bot", events[storage.InsightsEventAlertFiltered][0].Client)
 
-	rejected := events[types.InsightsEventAlertRejected]
+	rejected := events[storage.InsightsEventAlertRejected]
 	require.Len(t, rejected, 3)
 
 	reasons := map[string]int{}
@@ -369,22 +370,22 @@ func TestAlertInsightsEvent_ChannelID(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		eventType     types.InsightsEventType
+		eventType     storage.InsightsEventType
 		reason        string
 		channel       string
 		wantChannelID string
 		wantDetail    string
 	}{
-		{name: "rejected with channel ID", eventType: types.InsightsEventAlertRejected, reason: rejectReasonRateLimited, channel: "C0123456789", wantChannelID: "C0123456789"},
-		{name: "rejected with private channel ID", eventType: types.InsightsEventAlertRejected, reason: rejectReasonNotInChannel, channel: "G0123456789", wantChannelID: "G0123456789"},
-		{name: "rejected with unmapped channel name", eventType: types.InsightsEventAlertRejected, reason: rejectReasonChannelNotFound, channel: "NEW-ALERTS", wantDetail: "NEW-ALERTS"},
-		{name: "not found channel name in ID format", eventType: types.InsightsEventAlertRejected, reason: rejectReasonChannelNotFound, channel: "DEPLOYMENTS", wantDetail: "DEPLOYMENTS"},
-		{name: "not found channel ID", eventType: types.InsightsEventAlertRejected, reason: rejectReasonChannelNotFound, channel: "C0123456789", wantDetail: "C0123456789"},
-		{name: "rejected with invalid value", eventType: types.InsightsEventAlertRejected, reason: rejectReasonValidation, channel: "NOT A CHANNEL!", wantDetail: "NOT A CHANNEL!"},
-		{name: "rejected without channel", eventType: types.InsightsEventAlertRejected, reason: rejectReasonNoRoute},
-		{name: "filtered with unmapped channel name", eventType: types.InsightsEventAlertFiltered, reason: filterReasonIgnoreTerm, channel: "NEW-ALERTS", wantDetail: "NEW-ALERTS"},
-		{name: "filtered with channel ID", eventType: types.InsightsEventAlertFiltered, reason: filterReasonIgnoreTerm, channel: "C0123456789", wantChannelID: "C0123456789"},
-		{name: "queued channel is verified", eventType: types.InsightsEventAlertQueued, channel: "C123", wantChannelID: "C123"},
+		{name: "rejected with channel ID", eventType: storage.InsightsEventAlertRejected, reason: rejectReasonRateLimited, channel: "C0123456789", wantChannelID: "C0123456789"},
+		{name: "rejected with private channel ID", eventType: storage.InsightsEventAlertRejected, reason: rejectReasonNotInChannel, channel: "G0123456789", wantChannelID: "G0123456789"},
+		{name: "rejected with unmapped channel name", eventType: storage.InsightsEventAlertRejected, reason: rejectReasonChannelNotFound, channel: "NEW-ALERTS", wantDetail: "NEW-ALERTS"},
+		{name: "not found channel name in ID format", eventType: storage.InsightsEventAlertRejected, reason: rejectReasonChannelNotFound, channel: "DEPLOYMENTS", wantDetail: "DEPLOYMENTS"},
+		{name: "not found channel ID", eventType: storage.InsightsEventAlertRejected, reason: rejectReasonChannelNotFound, channel: "C0123456789", wantDetail: "C0123456789"},
+		{name: "rejected with invalid value", eventType: storage.InsightsEventAlertRejected, reason: rejectReasonValidation, channel: "NOT A CHANNEL!", wantDetail: "NOT A CHANNEL!"},
+		{name: "rejected without channel", eventType: storage.InsightsEventAlertRejected, reason: rejectReasonNoRoute},
+		{name: "filtered with unmapped channel name", eventType: storage.InsightsEventAlertFiltered, reason: filterReasonIgnoreTerm, channel: "NEW-ALERTS", wantDetail: "NEW-ALERTS"},
+		{name: "filtered with channel ID", eventType: storage.InsightsEventAlertFiltered, reason: filterReasonIgnoreTerm, channel: "C0123456789", wantChannelID: "C0123456789"},
+		{name: "queued channel is verified", eventType: storage.InsightsEventAlertQueued, channel: "C123", wantChannelID: "C123"},
 	}
 
 	for _, tt := range tests {
@@ -419,7 +420,7 @@ func TestAlertInsightsEvent_Client(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			for _, eventType := range []types.InsightsEventType{types.InsightsEventAlertQueued, types.InsightsEventAlertFiltered, types.InsightsEventAlertRejected} {
+			for _, eventType := range []storage.InsightsEventType{storage.InsightsEventAlertQueued, storage.InsightsEventAlertFiltered, storage.InsightsEventAlertRejected} {
 				assert.Equal(t, tt.want, alertInsightsEvent(eventType, "", &tt.alert).Client, eventType)
 			}
 		})
@@ -446,7 +447,7 @@ func TestServer_HandleAlerts_InsightsEvents_UnmappedChannelName(t *testing.T) {
 
 	server.insights.Shutdown(time.Second)
 
-	rejected := sink.byType()[types.InsightsEventAlertRejected]
+	rejected := sink.byType()[storage.InsightsEventAlertRejected]
 	require.Len(t, rejected, 1)
 	assert.Equal(t, rejectReasonChannelNotFound, rejected[0].Reason)
 	assert.Empty(t, rejected[0].ChannelID)

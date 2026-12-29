@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/slackmgr/core/internal"
-	"github.com/slackmgr/types"
+	"github.com/slackmgr/core/storage"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -13,18 +13,18 @@ func TestPostFailureReason(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]string{
-		internal.SlackErrChannelNotFound:   types.InsightsReasonChannelUnavailable,
-		internal.SlackErrIsArchived:        types.InsightsReasonChannelUnavailable,
-		internal.SlackErrIsInactive:        types.InsightsReasonChannelUnavailable,
-		internal.SlackErrEKMAccessDenied:   types.InsightsReasonChannelUnavailable,
-		internal.SlackErrMsgBlocksTooLong:  types.InsightsReasonInvalidBlocks,
-		internal.SlackErrEditWindowClosed:  types.InsightsReasonMessageNotFound,
-		internal.SlackErrInvalidBlocks:     types.InsightsReasonInvalidBlocks,
-		internal.SlackErrNotInChannel:      types.InsightsReasonNotInChannel,
-		internal.SlackErrMessageNotFound:   types.InsightsReasonMessageNotFound,
-		internal.SlackErrCantUpdateMessage: types.InsightsReasonMessageNotFound,
-		internal.SlackErrCantDeleteMessage: types.InsightsReasonMessageNotFound,
-		"ratelimited":                      types.InsightsReasonAPIError,
+		internal.SlackErrChannelNotFound:   storage.InsightsReasonChannelUnavailable,
+		internal.SlackErrIsArchived:        storage.InsightsReasonChannelUnavailable,
+		internal.SlackErrIsInactive:        storage.InsightsReasonChannelUnavailable,
+		internal.SlackErrEKMAccessDenied:   storage.InsightsReasonChannelUnavailable,
+		internal.SlackErrMsgBlocksTooLong:  storage.InsightsReasonInvalidBlocks,
+		internal.SlackErrEditWindowClosed:  storage.InsightsReasonMessageNotFound,
+		internal.SlackErrInvalidBlocks:     storage.InsightsReasonInvalidBlocks,
+		internal.SlackErrNotInChannel:      storage.InsightsReasonNotInChannel,
+		internal.SlackErrMessageNotFound:   storage.InsightsReasonMessageNotFound,
+		internal.SlackErrCantUpdateMessage: storage.InsightsReasonMessageNotFound,
+		internal.SlackErrCantDeleteMessage: storage.InsightsReasonMessageNotFound,
+		"ratelimited":                      storage.InsightsReasonAPIError,
 	}
 
 	for slackErr, want := range tests {

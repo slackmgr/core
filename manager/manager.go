@@ -18,6 +18,7 @@ import (
 	coreinternal "github.com/slackmgr/core/internal"
 	"github.com/slackmgr/core/internal/models"
 	slack "github.com/slackmgr/core/manager/internal/slack"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"golang.org/x/sync/errgroup"
 )
@@ -29,7 +30,7 @@ import (
 // Create a Manager with [New] and start it with [Manager.Run]. Settings can be
 // updated at runtime via [Manager.UpdateSettings] without restarting the service.
 type Manager struct {
-	db              types.DB
+	db              DB
 	slackClient     *slack.Client
 	coordinator     *coordinator
 	alertQueue      FifoQueue
@@ -43,7 +44,7 @@ type Manager struct {
 	cfg             *config.ManagerConfig
 	managerSettings *models.ManagerSettingsWrapper
 	hooks           Hooks
-	insightsSink    types.InsightsSink
+	insightsSink    storage.InsightsSink
 }
 
 // rateLimitGateFactory is a package-private interface satisfied by ChannelLocker implementations
@@ -60,7 +61,7 @@ type rateLimitGateFactory interface {
 //   - [Manager.WithLocker] — sets the distributed channel locker and matching [RateLimitGate]
 //   - [Manager.WithMetrics] — sets the metrics implementation (defaults to no-op)
 //   - [Manager.WithSettings] — sets the initial manager settings (defaults to zero-value)
-func New(db types.DB, alertQueue FifoQueue, commandQueue FifoQueue, logger types.Logger, cfg *config.ManagerConfig) *Manager {
+func New(db DB, alertQueue FifoQueue, commandQueue FifoQueue, logger types.Logger, cfg *config.ManagerConfig) *Manager {
 	logger = coreinternal.NewUniqueFieldsLogger(logger)
 
 	return &Manager{
@@ -135,11 +136,11 @@ func (m *Manager) WithSettings(settings *config.ManagerSettings) *Manager {
 }
 
 // WithInsightsSink sets the sink for insights events explicitly. If not called, the sink is discovered from
-// the database: if it implements [types.InsightsSinkProvider] and returns a non-nil sink, insights are recorded.
+// the database: if it implements [storage.InsightsSinkProvider] and returns a non-nil sink, insights are recorded.
 // Recording can be disabled with ManagerConfig.Insights.Disabled. Passing nil is a no-op.
 //
 // Insights recording never blocks or slows down alert processing; see the insights package for details.
-func (m *Manager) WithInsightsSink(sink types.InsightsSink) *Manager {
+func (m *Manager) WithInsightsSink(sink storage.InsightsSink) *Manager {
 	if sink == nil {
 		return m
 	}
@@ -368,7 +369,7 @@ func (m *Manager) newInsightsRecorder() *insights.Recorder {
 	sink := m.insightsSink
 
 	if sink == nil {
-		if provider, ok := m.db.(types.InsightsSinkProvider); ok {
+		if provider, ok := m.db.(storage.InsightsSinkProvider); ok {
 			sink = provider.InsightsSink()
 		}
 	}

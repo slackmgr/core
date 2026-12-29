@@ -48,7 +48,7 @@ func (m *MoveMapping) GetCorrelationID() string {
 }
 
 // MarshalJSON implements the json.Marshaler interface, which is required
-// by the types.MoveMapping interface.
+// by the storage.MoveMapping interface.
 func (m *MoveMapping) MarshalJSON() ([]byte, error) {
 	type Alias MoveMapping
 

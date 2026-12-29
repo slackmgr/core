@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -586,7 +587,7 @@ func (d *saveCountingDB) FindIssueBySlackPostID(_ context.Context, _, _ string) 
 	return "", d.postIssue, nil
 }
 
-func (d *saveCountingDB) SaveIssue(_ context.Context, _ types.Issue) error {
+func (d *saveCountingDB) SaveIssue(_ context.Context, _ storage.Issue) error {
 	d.saves++
 	return nil
 }

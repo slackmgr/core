@@ -15,6 +15,7 @@ import (
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/core/internal/models"
 	slack "github.com/slackmgr/core/manager/internal/slack"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -195,7 +196,7 @@ func (c *customStubDB) SaveAlert(ctx context.Context, alert *types.Alert) error 
 }
 
 // newTestChannelManager creates a minimal channelManager for use in unit tests.
-func newTestChannelManager(t *testing.T, channelID string, db types.DB, slackClient SlackClient, locker ChannelLocker) *channelManager {
+func newTestChannelManager(t *testing.T, channelID string, db DB, slackClient SlackClient, locker ChannelLocker) *channelManager {
 	t.Helper()
 
 	settings := models.NewManagerSettingsWrapper(&config.ManagerSettings{
@@ -258,7 +259,7 @@ func TestChannelManager_ProcessAlert_AckNack(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		db           types.DB
+		db           DB
 		slackClient  SlackClient
 		locker       ChannelLocker
 		alertData    types.Alert
@@ -612,7 +613,7 @@ type moveRecordingDB struct {
 	movedPendingSince time.Time
 }
 
-func (m *moveRecordingDB) MoveIssue(_ context.Context, issue types.Issue, _, _ string) error {
+func (m *moveRecordingDB) MoveIssue(_ context.Context, issue storage.Issue, _, _ string) error {
 	issueModel, ok := issue.(*models.Issue)
 	if !ok {
 		return fmt.Errorf("unexpected issue type %T", issue)
@@ -634,7 +635,7 @@ func (m *moveRecordingDB) FindOpenIssueByCorrelationID(_ context.Context, channe
 	return m.targetOpenIssueID, json.RawMessage(`{}`), m.findOpenErr
 }
 
-func (m *moveRecordingDB) SaveMoveMapping(_ context.Context, _ types.MoveMapping) error {
+func (m *moveRecordingDB) SaveMoveMapping(_ context.Context, _ storage.MoveMapping) error {
 	*m.calls = append(*m.calls, "db.SaveMoveMapping")
 	return m.mappingErr
 }
@@ -644,7 +645,7 @@ func (m *moveRecordingDB) DeleteMoveMapping(_ context.Context, _, _ string) erro
 	return m.mappingErr
 }
 
-func (m *moveRecordingDB) SaveIssue(_ context.Context, _ types.Issue) error {
+func (m *moveRecordingDB) SaveIssue(_ context.Context, _ storage.Issue) error {
 	*m.calls = append(*m.calls, "db.SaveIssue")
 	return m.saveErr
 }

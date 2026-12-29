@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
@@ -215,7 +216,7 @@ func (s *Service) loadOpenIssues(ctx context.Context, channelIDs []string) (map[
 	}
 
 	if s.db == nil {
-		return nil, types.ErrInsightsNotSupported
+		return nil, storage.ErrInsightsNotSupported
 	}
 
 	channels := channelIDs

@@ -11,6 +11,7 @@ import (
 	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
@@ -22,14 +23,14 @@ const (
 )
 
 type dbCacheMiddleware struct {
-	db                          types.DB
+	db                          DB
 	issueHashCache              *internal.Cache
 	channelProcessingStateCache *internal.Cache
 	moveMappingCache            *internal.Cache
 	metrics                     types.Metrics
 }
 
-func newDBCacheMiddleware(db types.DB, cacheStore store.StoreInterface, logger types.Logger, metrics types.Metrics, cfg *config.ManagerConfig) *dbCacheMiddleware {
+func newDBCacheMiddleware(db DB, cacheStore store.StoreInterface, logger types.Logger, metrics types.Metrics, cfg *config.ManagerConfig) *dbCacheMiddleware {
 	cacheKeyPrefix := cfg.CacheKeyPrefix + "db-cache:"
 
 	issueHashCache := internal.NewCache(cacheStore, cacheKeyPrefix+"issueHash:", logger)
@@ -53,24 +54,20 @@ func newDBCacheMiddleware(db types.DB, cacheStore store.StoreInterface, logger t
 	}
 }
 
-func (d *dbCacheMiddleware) Init(_ context.Context, _ bool) error {
-	return errors.New("dbCacheMiddleware does not support the Init method")
-}
-
 func (d *dbCacheMiddleware) SaveAlert(ctx context.Context, alert *types.Alert) error {
 	return d.db.SaveAlert(ctx, alert)
 }
 
-func (d *dbCacheMiddleware) SaveIssue(ctx context.Context, issue types.Issue) error {
+func (d *dbCacheMiddleware) SaveIssue(ctx context.Context, issue storage.Issue) error {
 	return d.SaveIssues(ctx, issue)
 }
 
-func (d *dbCacheMiddleware) SaveIssues(ctx context.Context, issues ...types.Issue) error {
+func (d *dbCacheMiddleware) SaveIssues(ctx context.Context, issues ...storage.Issue) error {
 	if len(issues) == 0 {
 		return nil
 	}
 
-	issuesToUpdate := []types.Issue{}
+	issuesToUpdate := []storage.Issue{}
 	issueHashes := make(map[string]string)
 	issueModels := []*models.Issue{}
 
@@ -143,7 +140,7 @@ func (d *dbCacheMiddleware) SaveIssues(ctx context.Context, issues ...types.Issu
 	return nil
 }
 
-func (d *dbCacheMiddleware) MoveIssue(ctx context.Context, issue types.Issue, sourceChannelID, targetChannelID string) error {
+func (d *dbCacheMiddleware) MoveIssue(ctx context.Context, issue storage.Issue, sourceChannelID, targetChannelID string) error {
 	issueModel, ok := issue.(*models.Issue)
 	if !ok {
 		return fmt.Errorf("expected issue to be of type *internal.Issue, got %T", issue)
@@ -197,7 +194,7 @@ func (d *dbCacheMiddleware) LoadOpenIssuesInChannel(ctx context.Context, channel
 	return issueBodies, nil
 }
 
-func (d *dbCacheMiddleware) SaveMoveMapping(ctx context.Context, moveMapping types.MoveMapping) error {
+func (d *dbCacheMiddleware) SaveMoveMapping(ctx context.Context, moveMapping storage.MoveMapping) error {
 	body, err := moveMapping.MarshalJSON()
 	if err != nil {
 		return fmt.Errorf("failed to marshal move mapping: %w", err)
@@ -260,7 +257,7 @@ func (d *dbCacheMiddleware) DeleteMoveMapping(ctx context.Context, channelID, co
 	return nil
 }
 
-func (d *dbCacheMiddleware) SaveChannelProcessingState(ctx context.Context, state *types.ChannelProcessingState) error {
+func (d *dbCacheMiddleware) SaveChannelProcessingState(ctx context.Context, state *storage.ChannelProcessingState) error {
 	if state == nil {
 		return errors.New("channel processing state cannot be nil")
 	}
@@ -279,11 +276,11 @@ func (d *dbCacheMiddleware) SaveChannelProcessingState(ctx context.Context, stat
 	return nil
 }
 
-func (d *dbCacheMiddleware) FindChannelProcessingState(ctx context.Context, channelID string) (*types.ChannelProcessingState, error) {
+func (d *dbCacheMiddleware) FindChannelProcessingState(ctx context.Context, channelID string) (*storage.ChannelProcessingState, error) {
 	if cachedJSONBody, ok := d.channelProcessingStateCache.Get(ctx, channelID); ok {
 		d.metrics.CounterInc(dbCacheRequestsTotalMetric, metricOperationFindProcessingState, "hit")
 
-		var state types.ChannelProcessingState
+		var state storage.ChannelProcessingState
 
 		if err := json.Unmarshal([]byte(cachedJSONBody), &state); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal channel processing state from cache: %w", err)
@@ -309,10 +306,6 @@ func (d *dbCacheMiddleware) FindChannelProcessingState(ctx context.Context, chan
 	}
 
 	return state, nil
-}
-
-func (d *dbCacheMiddleware) DropAllData(_ context.Context) error {
-	return errors.New("dbCacheMiddleware does not support the DropAllData method")
 }
 
 // moveMappingCacheKey generates a cache key for the move mapping based on channel ID and correlation ID.

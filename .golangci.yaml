@@ -5,7 +5,6 @@ linters:
   default: all
   disable:
     - cyclop
-    - depguard
     - dupl
     - err113
     - exhaustruct
@@ -35,6 +34,30 @@ linters:
   settings:
     asasalint:
       use-builtin-exclusions: true
+    # Users with their own database must not get the Postgres driver in their binary.
+    depguard:
+      rules:
+        postgres:
+          files:
+            - $all
+            - '!$test'
+            - '!**/postgres/**'
+          deny:
+            - pkg: github.com/jackc
+              desc: only the postgres package can use the Postgres driver
+            - pkg: github.com/slackmgr/core/postgres
+              desc: the host application chooses the database, see manager.DB
+        postgres-package:
+          files:
+            - '**/postgres/**'
+            - '!$test'
+          deny:
+            - pkg: github.com/slackmgr/core/manager
+              desc: the postgres package can only depend on storage
+            - pkg: github.com/slackmgr/core/restapi
+              desc: the postgres package can only depend on storage
+            - pkg: github.com/slackmgr/core/insights
+              desc: the postgres package can only depend on storage
     govet:
       settings:
         printf:

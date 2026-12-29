@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
@@ -97,7 +98,7 @@ func (s *Server) rejectAlerts(reason string, alerts ...*types.Alert) {
 		s.metrics.CounterInc(alertsRejectedTotalMetric, reason)
 
 		if s.insights.Enabled() {
-			s.insights.Record(types.InsightsEvent{Type: types.InsightsEventAlertRejected, Reason: reason})
+			s.insights.Record(storage.InsightsEvent{Type: storage.InsightsEventAlertRejected, Reason: reason})
 		}
 
 		return
@@ -107,7 +108,7 @@ func (s *Server) rejectAlerts(reason string, alerts ...*types.Alert) {
 
 	if s.insights.Enabled() {
 		for _, alert := range alerts {
-			s.insights.Record(alertInsightsEvent(types.InsightsEventAlertRejected, reason, alert))
+			s.insights.Record(alertInsightsEvent(storage.InsightsEventAlertRejected, reason, alert))
 		}
 	}
 }
@@ -117,7 +118,7 @@ func (s *Server) filterAlert(reason string, alert *types.Alert) {
 	s.metrics.CounterInc(alertsFilteredTotalMetric, reason)
 
 	if s.insights.Enabled() {
-		s.insights.Record(alertInsightsEvent(types.InsightsEventAlertFiltered, reason, alert))
+		s.insights.Record(alertInsightsEvent(storage.InsightsEventAlertFiltered, reason, alert))
 	}
 }
 
@@ -136,7 +137,7 @@ func (s *Server) recordRateLimitLevels(results map[string]RateLimitResult, limit
 }
 
 // recordInsights records the given insights events. It never blocks.
-func (s *Server) recordInsights(events ...types.InsightsEvent) {
+func (s *Server) recordInsights(events ...storage.InsightsEvent) {
 	for _, e := range events {
 		s.insights.Record(e)
 	}
@@ -145,7 +146,7 @@ func (s *Server) recordInsights(events ...types.InsightsEvent) {
 // recordQueued records an insights event for an alert that was put on the alert queue.
 func (s *Server) recordQueued(alert *types.Alert) {
 	if s.insights.Enabled() {
-		s.insights.Record(alertInsightsEvent(types.InsightsEventAlertQueued, "", alert))
+		s.insights.Record(alertInsightsEvent(storage.InsightsEventAlertQueued, "", alert))
 	}
 }
 
@@ -157,15 +158,15 @@ func (s *Server) recordQueued(alert *types.Alert) {
 // as a channel ID if it has the format of one, unless Slack reported that the channel does not exist: conversations.info
 // only accepts IDs, so an unmapped channel name is always rejected as not found. Queued alerts always have a verified
 // channel ID.
-func alertInsightsEvent(eventType types.InsightsEventType, reason string, alert *types.Alert) types.InsightsEvent {
+func alertInsightsEvent(eventType storage.InsightsEventType, reason string, alert *types.Alert) storage.InsightsEvent {
 	channelID, detail := alert.SlackChannelID, ""
 
-	if eventType != types.InsightsEventAlertQueued && channelID != "" &&
+	if eventType != storage.InsightsEventAlertQueued && channelID != "" &&
 		(reason == rejectReasonChannelNotFound || !slackChannelIDRegex.MatchString(channelID)) {
 		channelID, detail = "", channelID
 	}
 
-	return types.InsightsEvent{
+	return storage.InsightsEvent{
 		Type:          eventType,
 		Reason:        reason,
 		ChannelID:     channelID,

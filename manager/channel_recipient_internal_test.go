@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -255,7 +256,7 @@ func TestChannelManager_RecordChannelStats_DirectMessage(t *testing.T) {
 
 			flush(recorder)
 
-			stats := sink.ofType(types.InsightsEventChannelStats)
+			stats := sink.ofType(storage.InsightsEventChannelStats)
 			require.Len(t, stats, 1)
 			assert.Equal(t, dmTestChannel, stats[0].ChannelID)
 			assert.Equal(t, tt.wantActor, stats[0].ActorID)

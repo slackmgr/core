@@ -14,6 +14,7 @@ import (
 	slackapi "github.com/slack-go/slack"
 	"github.com/slackmgr/core/internal"
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,7 +51,7 @@ type fakeIssueSaver struct {
 	postsAtSave []int
 }
 
-func (f *fakeIssueSaver) SaveIssue(_ context.Context, issue types.Issue) error {
+func (f *fakeIssueSaver) SaveIssue(_ context.Context, issue storage.Issue) error {
 	f.calls++
 
 	if f.err != nil {

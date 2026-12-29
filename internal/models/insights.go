@@ -3,13 +3,14 @@ package models
 import (
 	"time"
 
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
 // InsightsEvent returns an insights event of the given type and reason, describing this alert as processed
 // in channelID. RelatedChannelID is set to the original channel if the alert was redirected by a move mapping.
-func (a *Alert) InsightsEvent(eventType types.InsightsEventType, reason, channelID string) types.InsightsEvent {
-	e := types.InsightsEvent{
+func (a *Alert) InsightsEvent(eventType storage.InsightsEventType, reason, channelID string) storage.InsightsEvent {
+	e := storage.InsightsEvent{
 		Type:          eventType,
 		Reason:        reason,
 		ChannelID:     channelID,
@@ -31,8 +32,8 @@ func (a *Alert) InsightsEvent(eventType types.InsightsEventType, reason, channel
 
 // InsightsEvent returns an insights event of the given type and reason, describing this issue in its current channel.
 // Count is set to the issue alert count, and Client to the effective client of the last alert.
-func (issue *Issue) InsightsEvent(eventType types.InsightsEventType, reason string) types.InsightsEvent {
-	return types.InsightsEvent{
+func (issue *Issue) InsightsEvent(eventType storage.InsightsEventType, reason string) storage.InsightsEvent {
+	return storage.InsightsEvent{
 		Type:          eventType,
 		Reason:        reason,
 		ChannelID:     issue.LastAlert.SlackChannelID,
@@ -48,28 +49,28 @@ func (issue *Issue) InsightsEvent(eventType types.InsightsEventType, reason stri
 	}
 }
 
-// Resolution returns how the issue ended (or would end, if archived now), as one of the types.InsightsReason*
-// values used by [types.InsightsEventIssueArchived]. It is only meaningful for issues with follow-up, since
+// Resolution returns how the issue ended (or would end, if archived now), as one of the storage.InsightsReason*
+// values used by [storage.InsightsEventIssueArchived]. It is only meaningful for issues with follow-up, since
 // fire-and-forget issues ([Issue.IsFireAndForget]) are never archived with an insights event.
 func (issue *Issue) Resolution() string {
 	switch {
 	case issue.IsEmojiTerminated:
-		return types.InsightsReasonTerminated
+		return storage.InsightsReasonTerminated
 	case issue.IsEmojiResolved:
-		return types.InsightsReasonUserResolved
+		return storage.InsightsReasonUserResolved
 	case issue.LastAlert.Severity == types.AlertResolved || issue.LastAlert.Severity == types.AlertInfo:
-		return types.InsightsReasonAlertResolved
+		return storage.InsightsReasonAlertResolved
 	case issue.IsResolvedAsInconclusive():
-		return types.InsightsReasonAutoResolvedInconclusive
+		return storage.InsightsReasonAutoResolvedInconclusive
 	default:
-		return types.InsightsReasonAutoResolved
+		return storage.InsightsReasonAutoResolved
 	}
 }
 
-// ArchivedInsightsEvent returns the [types.InsightsEventIssueArchived] event for this issue, archived at the given time.
+// ArchivedInsightsEvent returns the [storage.InsightsEventIssueArchived] event for this issue, archived at the given time.
 // The event reason is the [Issue.Resolution], and the values hold lifecycle durations and counts.
-func (issue *Issue) ArchivedInsightsEvent(archivedAt time.Time) types.InsightsEvent {
-	e := issue.InsightsEvent(types.InsightsEventIssueArchived, issue.Resolution())
+func (issue *Issue) ArchivedInsightsEvent(archivedAt time.Time) storage.InsightsEvent {
+	e := issue.InsightsEvent(storage.InsightsEventIssueArchived, issue.Resolution())
 	e.Time = archivedAt
 
 	notified := 0.0
@@ -78,19 +79,19 @@ func (issue *Issue) ArchivedInsightsEvent(archivedAt time.Time) types.InsightsEv
 	}
 
 	e.Values = map[string]float64{
-		types.InsightsValueOpenSeconds: nonNegativeSeconds(archivedAt.Sub(issue.Created)),
-		types.InsightsValueAlertCount:  float64(issue.AlertCount),
-		types.InsightsValueReopenCount: float64(issue.ReopenCount),
-		types.InsightsValueNotified:    notified,
+		storage.InsightsValueOpenSeconds: nonNegativeSeconds(archivedAt.Sub(issue.Created)),
+		storage.InsightsValueAlertCount:  float64(issue.AlertCount),
+		storage.InsightsValueReopenCount: float64(issue.ReopenCount),
+		storage.InsightsValueNotified:    notified,
 	}
 
 	// Time to resolve is only meaningful for issues with follow-up that were resolved (not terminated).
 	if issue.LastAlert.IssueFollowUpEnabled && !issue.IsEmojiTerminated && !issue.ResolveTime.IsZero() && !issue.ResolveTime.After(archivedAt) {
-		e.Values[types.InsightsValueTimeToResolveSeconds] = nonNegativeSeconds(issue.ResolveTime.Sub(issue.Created))
+		e.Values[storage.InsightsValueTimeToResolveSeconds] = nonNegativeSeconds(issue.ResolveTime.Sub(issue.Created))
 	}
 
 	if !issue.FirstInvestigatedAt.IsZero() {
-		e.Values[types.InsightsValueTimeToFirstInvestigationSeconds] = nonNegativeSeconds(issue.FirstInvestigatedAt.Sub(issue.Created))
+		e.Values[storage.InsightsValueTimeToFirstInvestigationSeconds] = nonNegativeSeconds(issue.FirstInvestigatedAt.Sub(issue.Created))
 	}
 
 	return e

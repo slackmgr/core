@@ -10,6 +10,7 @@ import (
 
 	"github.com/slackmgr/core/config"
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,7 +76,7 @@ var perChannelCounters = []string{
 	alertsResolvedWithoutIssueTotalMetric,
 }
 
-func newNamingChannelManager(t *testing.T, db types.DB, slackClient SlackClient, metrics types.Metrics) *channelManager {
+func newNamingChannelManager(t *testing.T, db DB, slackClient SlackClient, metrics types.Metrics) *channelManager {
 	t.Helper()
 
 	cm := newTestChannelManager(t, insightsTestChannel, db, slackClient, &NoopChannelLocker{})
@@ -476,7 +477,7 @@ func TestChannelManager_ChannelStats_ChannelName(t *testing.T) {
 
 			flush(recorder)
 
-			stats := sink.ofType(types.InsightsEventChannelStats)
+			stats := sink.ofType(storage.InsightsEventChannelStats)
 			require.Len(t, stats, len(tt.wantDetail))
 
 			for i, want := range tt.wantDetail {
@@ -491,10 +492,10 @@ type processingStateDB struct {
 	insightsStubDB
 
 	mu    sync.Mutex
-	state *types.ChannelProcessingState
+	state *storage.ChannelProcessingState
 }
 
-func (d *processingStateDB) FindChannelProcessingState(_ context.Context, _ string) (*types.ChannelProcessingState, error) {
+func (d *processingStateDB) FindChannelProcessingState(_ context.Context, _ string) (*storage.ChannelProcessingState, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -507,7 +508,7 @@ func (d *processingStateDB) FindChannelProcessingState(_ context.Context, _ stri
 	return &state, nil
 }
 
-func (d *processingStateDB) SaveChannelProcessingState(_ context.Context, state *types.ChannelProcessingState) error {
+func (d *processingStateDB) SaveChannelProcessingState(_ context.Context, state *storage.ChannelProcessingState) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -521,7 +522,7 @@ func (d *processingStateDB) setState(lastProcessed time.Time, openIssues int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	d.state = &types.ChannelProcessingState{ChannelID: insightsTestChannel, LastProcessed: lastProcessed, OpenIssues: openIssues}
+	d.state = &storage.ChannelProcessingState{ChannelID: insightsTestChannel, LastProcessed: lastProcessed, OpenIssues: openIssues}
 }
 
 // TestChannelManager_OpenIssuesGauge_OtherInstance verifies that the open issues gauge of an instance follows the

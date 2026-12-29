@@ -7,7 +7,7 @@
 
 Slack Manager turns a Slack channel into a structured, low-noise incident surface. Instead of a flood of individual alert messages, it maintains one continuously-updated post per problem — tracking state, grouping correlated alerts, escalating when needed, and archiving automatically when an issue is resolved. Teams react with emojis to take action, and external systems connect via webhooks, all without leaving Slack.
 
-This repository contains the core library: two importable Go packages (`restapi` and `manager`) that are embedded in a host application alongside your choice of database, message queue, logging, and metrics.
+This repository contains the core library: two importable Go packages (`restapi` and `manager`) that are embedded in a host application alongside a database, and your choice of message queue, logging, and metrics. A [PostgreSQL database](#database) is included.
 
 ## When to Use This Library
 
@@ -475,7 +475,7 @@ Insights is an optional, queryable history of what the Slack Manager does, inten
 
 ### Recording
 
-The manager records insights events when an insights sink is available. The sink is discovered from the database (a `types.DB` that implements `types.InsightsSinkProvider`, e.g. the Postgres plugin with `postgres.WithInsightsEnabled()`), or set explicitly with `Manager.WithInsightsSink`. Without a sink, nothing is recorded and the cost is a nil check.
+The manager records insights events when an insights sink is available. The sink is discovered from the database (a `manager.DB` that implements `storage.InsightsSinkProvider`, i.e. the [`postgres`](postgres) package with `postgres.WithInsightsEnabled()`), or set explicitly with `Manager.WithInsightsSink`. Without a sink, nothing is recorded and the cost is a nil check.
 
 Recording never affects alert processing:
 
@@ -534,7 +534,7 @@ Delivery is best effort: events can be lost (shown by `insights.gap`) and, in ra
 
 ### Reading
 
-The `insights` package answers dashboard questions on top of a `types.InsightsReader`:
+The `insights` package answers dashboard questions on top of a `storage.InsightsReader`:
 
 ```go
 reader := postgres.NewInsightsReader(logger, opts...) // read-only, never runs migrations
@@ -546,7 +546,7 @@ f := insights.Filter{From: from, To: to, ChannelIDs: channels, Clients: clients}
 
 summary, _ := svc.Summary(ctx, f)                       // all activity counts
 series, _ := svc.Series(ctx, insights.SeriesQuery{Filter: f, Bucket: time.Hour,
-    Metrics: []insights.Metric{{Type: types.InsightsEventIssueCreated}}})
+    Metrics: []insights.Metric{{Type: storage.InsightsEventIssueCreated}}})
 state, _ := svc.CurrentState(ctx, insights.CurrentStateQuery{ChannelIDs: channels, Clients: clients})
 ```
 
@@ -568,7 +568,7 @@ Issues routed to single users (see [Alert Routing to Single Users](#alert-routin
 | `MoveFlows` | Issue moves between channels, by reason |
 | `IssueTimeline` / `Events` | Paginated event listings, e.g. all events of one issue |
 
-Activity methods return `types.ErrInsightsNotSupported` when no reader is available. A query matching more than `types.MaxInsightsRows` (10,000) groups fails with `types.ErrInsightsTooManyRows` rather than returning truncated results. This mainly affects `Series` with `ByChannel`, `OpenIssuesSeries` and `AlertingIssuesSeries` (one row per bucket and channel, and for `Series` also per event type, and per reason if a metric has one); use a shorter range, a larger bucket or fewer channels. `CurrentState` also works with any `types.DB` (`insights.NewFromDB` or `insights.WithDB`), including plugins without insights support.
+Activity methods return `storage.ErrInsightsNotSupported` when no reader is available. A query matching more than `storage.MaxInsightsRows` (10,000) groups fails with `storage.ErrInsightsTooManyRows` rather than returning truncated results. This mainly affects `Series` with `ByChannel`, `OpenIssuesSeries` and `AlertingIssuesSeries` (one row per bucket and channel, and for `Series` also per event type, and per reason if a metric has one); use a shorter range, a larger bucket or fewer channels. `CurrentState` also works with any database (`insights.NewFromDB` or `insights.WithDB`), including those without insights support.
 
 ## Metrics and Grafana Dashboard
 
@@ -606,6 +606,7 @@ import (
     redis "github.com/redis/go-redis/v9"
     "github.com/slackmgr/core/config"
     "github.com/slackmgr/core/manager"
+    "github.com/slackmgr/core/postgres"
     "github.com/slackmgr/core/restapi"
     "golang.org/x/sync/errgroup"
 )
@@ -613,10 +614,26 @@ import (
 func main() {
     ctx := context.Background()
 
-    // Your implementations of types.Logger, types.Metrics, and types.DB
+    // Your implementations of types.Logger and types.Metrics
     logger := ...
     metrics := ...
-    db := ...
+
+    db := postgres.New(logger,
+        postgres.WithHost("localhost"),
+        postgres.WithUser("postgres"),
+        postgres.WithPassword("..."),
+        postgres.WithDatabase("slack_manager"),
+    )
+
+    if err := db.Connect(ctx); err != nil {
+        log.Fatal(err)
+    }
+    defer db.Close(ctx)
+
+    // Creates or upgrades the database tables
+    if err := db.Init(ctx, false); err != nil {
+        log.Fatal(err)
+    }
 
     redisClient := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
 
@@ -669,13 +686,21 @@ func main() {
 }
 ```
 
+## Database
+
+| Package | Use |
+|---|---|
+| [`postgres`](postgres) | PostgreSQL, for production. See its [README](postgres/README.md) for options, tables and migrations |
+| [`storage`](storage) | `InMemoryDB`, for tests and local development only, and the types shared by Slack Manager and its database |
+
+You can also implement `manager.DB` yourself, see [Custom databases](storage/README.md#custom-databases). The PostgreSQL driver is then not part of your binary, since only the `postgres` package uses it.
+
 ## Plugins
 
-The [`slackmgr/plugins`](https://github.com/slackmgr/plugins) repository provides ready-made implementations of the database and queue interfaces required by this library, and an OIDC authenticator for the REST API. Each plugin is a separate Go module versioned independently.
+The [`slackmgr/plugins`](https://github.com/slackmgr/plugins) repository provides ready-made implementations of the queue interface required by this library, and an OIDC authenticator for the REST API. Each plugin is a separate Go module versioned independently.
 
 | Plugin | Module | Provides |
 |--------|--------|----------|
-| [postgres](https://github.com/slackmgr/plugins/tree/main/postgres) | `github.com/slackmgr/plugins/postgres` | PostgreSQL storage backend (`types.DB`) |
 | [sqs](https://github.com/slackmgr/plugins/tree/main/sqs) | `github.com/slackmgr/plugins/sqs` | AWS SQS queue consumer and webhook handler |
 | [pubsub](https://github.com/slackmgr/plugins/tree/main/pubsub) | `github.com/slackmgr/plugins/pubsub` | Google Cloud Pub/Sub queue consumer and webhook handler |
 | [oidc](https://github.com/slackmgr/plugins/tree/main/oidc) | `github.com/slackmgr/plugins/oidc` | OIDC/OAuth2 access token authentication (`types.Authenticator`) |

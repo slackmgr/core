@@ -8,7 +8,7 @@ import (
 
 	"github.com/slack-go/slack"
 	"github.com/slackmgr/core/internal/models"
-	"github.com/slackmgr/types"
+	"github.com/slackmgr/core/storage"
 )
 
 // postBlockKind classifies a block of an issue post by how important a change to it is to the reader.
@@ -200,7 +200,7 @@ func (c *Client) throttled(issue *models.Issue, action models.SlackAction) bool 
 	}
 
 	c.logger.WithFields(issue.LogFields()).WithField("throttle_tier", string(tier)).Debug("Throttle Slack post")
-	c.recordPost(slackPostResultThrottled, types.InsightsEventSlackPostThrottled, string(action), issue)
+	c.recordPost(slackPostResultThrottled, storage.InsightsEventSlackPostThrottled, string(action), issue)
 
 	return true
 }

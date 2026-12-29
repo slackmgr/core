@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/slackmgr/core/insights"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
@@ -99,14 +100,14 @@ func (r *recordingMetrics) counter(name string, labelValues ...string) float64 {
 	return r.counters[metricKey(name, labelValues...)]
 }
 
-// memorySink is a types.InsightsSink that stores events in memory. fn, if set, is called before storing.
+// memorySink is a storage.InsightsSink that stores events in memory. fn, if set, is called before storing.
 type memorySink struct {
 	mu     sync.Mutex
-	events []types.InsightsEvent
+	events []storage.InsightsEvent
 	fn     func(ctx context.Context) error
 }
 
-func (s *memorySink) WriteInsightsEvents(ctx context.Context, events []types.InsightsEvent) error {
+func (s *memorySink) WriteInsightsEvents(ctx context.Context, events []storage.InsightsEvent) error {
 	if s.fn != nil {
 		if err := s.fn(ctx); err != nil {
 			return err
@@ -122,11 +123,11 @@ func (s *memorySink) WriteInsightsEvents(ctx context.Context, events []types.Ins
 }
 
 // ofType returns the stored events of the given type.
-func (s *memorySink) ofType(t types.InsightsEventType) []types.InsightsEvent {
+func (s *memorySink) ofType(t storage.InsightsEventType) []storage.InsightsEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	var result []types.InsightsEvent
+	var result []storage.InsightsEvent
 
 	for _, e := range s.events {
 		if e.Type == t {

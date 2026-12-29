@@ -9,6 +9,7 @@ import (
 
 	"github.com/slackmgr/core/insights"
 	"github.com/slackmgr/core/internal/models"
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,7 +17,7 @@ import (
 
 const insightsTestChannel = "C777777"
 
-// insightsStubDB is a types.DB stub with configurable issue lookups.
+// insightsStubDB is a DB stub with configurable issue lookups.
 type insightsStubDB struct {
 	stubDB
 
@@ -52,7 +53,7 @@ func (d *insightsStubDB) LoadOpenIssuesInChannel(_ context.Context, _ string) (m
 	return d.openIssues, nil
 }
 
-func (d *insightsStubDB) SaveIssue(_ context.Context, _ types.Issue) error {
+func (d *insightsStubDB) SaveIssue(_ context.Context, _ storage.Issue) error {
 	if d.saveIssueFn != nil {
 		return d.saveIssueFn()
 	}
@@ -95,7 +96,7 @@ func existingIssueJSON(t *testing.T, severity types.AlertSeverity, ts time.Time,
 	return body
 }
 
-func newInsightsChannelManager(t *testing.T, db types.DB, locker ChannelLocker, recorder *insights.Recorder) *channelManager {
+func newInsightsChannelManager(t *testing.T, db DB, locker ChannelLocker, recorder *insights.Recorder) *channelManager {
 	t.Helper()
 
 	cm := newTestChannelManager(t, insightsTestChannel, db, &stubSlackClient{}, locker)
@@ -114,94 +115,94 @@ func TestChannelManager_Insights_AlertOutcomes(t *testing.T) {
 		db          *insightsStubDB
 		locker      ChannelLocker
 		alert       types.Alert
-		wantOutcome types.InsightsEventType
+		wantOutcome storage.InsightsEventType
 		wantReason  string
-		wantIssue   []types.InsightsEventType
+		wantIssue   []storage.InsightsEventType
 	}{
 		{
 			name:        "new issue",
 			db:          &insightsStubDB{},
 			alert:       validInsightsAlert(types.AlertError, now),
-			wantOutcome: types.InsightsEventAlertNewIssue,
-			wantIssue:   []types.InsightsEventType{types.InsightsEventIssueCreated},
+			wantOutcome: storage.InsightsEventAlertNewIssue,
+			wantIssue:   []storage.InsightsEventType{storage.InsightsEventIssueCreated},
 		},
 		{
 			name:        "grouped into existing issue",
 			db:          &insightsStubDB{openIssue: existingIssueJSON(t, types.AlertWarning, now.Add(-time.Minute), nil)},
 			alert:       validInsightsAlert(types.AlertError, now),
-			wantOutcome: types.InsightsEventAlertGrouped,
-			wantIssue:   []types.InsightsEventType{types.InsightsEventIssueUpdated},
+			wantOutcome: storage.InsightsEventAlertGrouped,
+			wantIssue:   []storage.InsightsEventType{storage.InsightsEventIssueUpdated},
 		},
 		{
 			name:        "resolving alert",
 			db:          &insightsStubDB{openIssue: existingIssueJSON(t, types.AlertError, now.Add(-time.Minute), nil)},
 			alert:       validInsightsAlert(types.AlertResolved, now),
-			wantOutcome: types.InsightsEventAlertGrouped,
-			wantIssue:   []types.InsightsEventType{types.InsightsEventIssueUpdated, types.InsightsEventIssueResolved},
+			wantOutcome: storage.InsightsEventAlertGrouped,
+			wantIssue:   []storage.InsightsEventType{storage.InsightsEventIssueUpdated, storage.InsightsEventIssueResolved},
 		},
 		{
 			name:        "reopening alert",
 			db:          &insightsStubDB{openIssue: existingIssueJSON(t, types.AlertResolved, now.Add(-time.Minute), nil)},
 			alert:       validInsightsAlert(types.AlertError, now),
-			wantOutcome: types.InsightsEventAlertGrouped,
-			wantIssue:   []types.InsightsEventType{types.InsightsEventIssueUpdated, types.InsightsEventIssueReopened},
+			wantOutcome: storage.InsightsEventAlertGrouped,
+			wantIssue:   []storage.InsightsEventType{storage.InsightsEventIssueUpdated, storage.InsightsEventIssueReopened},
 		},
 		{
 			name:        "ignored older alert",
 			db:          &insightsStubDB{openIssue: existingIssueJSON(t, types.AlertError, now, nil)},
 			alert:       validInsightsAlert(types.AlertError, now.Add(-time.Minute)),
-			wantOutcome: types.InsightsEventAlertIgnored,
-			wantReason:  types.InsightsReasonNotNewer,
+			wantOutcome: storage.InsightsEventAlertIgnored,
+			wantReason:  storage.InsightsReasonNotNewer,
 		},
 		{
 			name:        "resolved alert without issue",
 			db:          &insightsStubDB{},
 			alert:       validInsightsAlert(types.AlertResolved, now),
-			wantOutcome: types.InsightsEventAlertIgnored,
-			wantReason:  types.InsightsReasonResolvedWithoutIssue,
+			wantOutcome: storage.InsightsEventAlertIgnored,
+			wantReason:  storage.InsightsReasonResolvedWithoutIssue,
 		},
 		{
 			name:        "invalid alert",
 			db:          &insightsStubDB{},
 			alert:       types.Alert{SlackChannelID: insightsTestChannel, CorrelationID: "c"},
-			wantOutcome: types.InsightsEventAlertDropped,
-			wantReason:  types.InsightsReasonInvalid,
+			wantOutcome: storage.InsightsEventAlertDropped,
+			wantReason:  storage.InsightsReasonInvalid,
 		},
 		{
 			name:        "corrupt issue",
 			db:          &insightsStubDB{openIssue: json.RawMessage(`{"id":"x"}`)},
 			alert:       validInsightsAlert(types.AlertError, now),
-			wantOutcome: types.InsightsEventAlertDropped,
-			wantReason:  types.InsightsReasonCorruptIssue,
+			wantOutcome: storage.InsightsEventAlertDropped,
+			wantReason:  storage.InsightsReasonCorruptIssue,
 		},
 		{
 			name:        "corrupt move mapping",
 			db:          &insightsStubDB{moveMapping: json.RawMessage(`not json`)},
 			alert:       validInsightsAlert(types.AlertError, now),
-			wantOutcome: types.InsightsEventAlertDropped,
-			wantReason:  types.InsightsReasonCorruptMoveMapping,
+			wantOutcome: storage.InsightsEventAlertDropped,
+			wantReason:  storage.InsightsReasonCorruptMoveMapping,
 		},
 		{
 			name:        "lock timeout",
 			db:          &insightsStubDB{},
 			locker:      &alwaysFailLocker{},
 			alert:       validInsightsAlert(types.AlertError, now),
-			wantOutcome: types.InsightsEventAlertRetried,
-			wantReason:  types.InsightsReasonLockTimeout,
+			wantOutcome: storage.InsightsEventAlertRetried,
+			wantReason:  storage.InsightsReasonLockTimeout,
 		},
 		{
 			name:        "db error",
 			db:          &insightsStubDB{saveIssueFn: func() error { return errors.New("db down") }},
 			alert:       validInsightsAlert(types.AlertError, now),
-			wantOutcome: types.InsightsEventAlertRetried,
-			wantReason:  types.InsightsReasonDBError,
+			wantOutcome: storage.InsightsEventAlertRetried,
+			wantReason:  storage.InsightsReasonDBError,
 		},
 		{
 			name:        "alert record save error keeps the outcome",
 			db:          &insightsStubDB{saveAlertFn: func() error { return errors.New("db down") }},
 			alert:       validInsightsAlert(types.AlertError, now),
-			wantOutcome: types.InsightsEventAlertNewIssue,
-			wantIssue:   []types.InsightsEventType{types.InsightsEventIssueCreated},
+			wantOutcome: storage.InsightsEventAlertNewIssue,
+			wantIssue:   []storage.InsightsEventType{storage.InsightsEventIssueCreated},
 		},
 	}
 
@@ -252,7 +253,7 @@ func TestChannelManager_Insights_UpdatedIssueCarriesSeverityChange(t *testing.T)
 
 	flush(recorder)
 
-	updated := sink.ofType(types.InsightsEventIssueUpdated)
+	updated := sink.ofType(storage.InsightsEventIssueUpdated)
 	require.Len(t, updated, 1)
 	assert.Equal(t, types.AlertWarning, updated[0].PrevSeverity)
 	assert.Equal(t, types.AlertError, updated[0].Severity)
@@ -276,16 +277,16 @@ func TestChannelManager_Insights_Commands(t *testing.T) {
 
 		flush(recorder)
 
-		executed := sink.ofType(types.InsightsEventCommandExecuted)
+		executed := sink.ofType(storage.InsightsEventCommandExecuted)
 		require.Len(t, executed, 1)
 		assert.Equal(t, string(models.CommandActionResolveIssue), executed[0].Reason)
 		assert.Equal(t, "U1", executed[0].ActorID)
 		assert.Equal(t, "Jane", executed[0].ActorName)
 		assert.NotEmpty(t, executed[0].IssueID)
 
-		resolved := sink.ofType(types.InsightsEventIssueResolved)
+		resolved := sink.ofType(storage.InsightsEventIssueResolved)
 		require.Len(t, resolved, 1)
-		assert.Equal(t, types.InsightsReasonUser, resolved[0].Reason)
+		assert.Equal(t, storage.InsightsReasonUser, resolved[0].Reason)
 		assert.Equal(t, "U1", resolved[0].ActorID)
 	})
 
@@ -300,7 +301,7 @@ func TestChannelManager_Insights_Commands(t *testing.T) {
 
 		flush(recorder)
 
-		skipped := sink.ofType(types.InsightsEventCommandSkipped)
+		skipped := sink.ofType(storage.InsightsEventCommandSkipped)
 		require.Len(t, skipped, 1)
 		assert.Equal(t, string(models.CommandActionMuteIssue), skipped[0].Reason)
 		assert.Empty(t, skipped[0].IssueID)
@@ -320,9 +321,9 @@ func TestChannelManager_Insights_Commands(t *testing.T) {
 
 		flush(recorder)
 
-		assert.Empty(t, sink.ofType(types.InsightsEventCommandExecuted))
-		assert.Empty(t, sink.ofType(types.InsightsEventCommandSkipped))
-		assert.Empty(t, sink.ofType(types.InsightsEventCommandFailed))
+		assert.Empty(t, sink.ofType(storage.InsightsEventCommandExecuted))
+		assert.Empty(t, sink.ofType(storage.InsightsEventCommandSkipped))
+		assert.Empty(t, sink.ofType(storage.InsightsEventCommandFailed))
 	})
 
 	t.Run("failing command is recorded as failed", func(t *testing.T) {
@@ -337,8 +338,8 @@ func TestChannelManager_Insights_Commands(t *testing.T) {
 
 		flush(recorder)
 
-		require.Len(t, sink.ofType(types.InsightsEventCommandFailed), 1)
-		assert.Empty(t, sink.ofType(types.InsightsEventCommandExecuted))
+		require.Len(t, sink.ofType(storage.InsightsEventCommandFailed), 1)
+		assert.Empty(t, sink.ofType(storage.InsightsEventCommandExecuted))
 	})
 }
 
@@ -369,18 +370,18 @@ func TestChannelManager_Insights_ProcessActiveIssues(t *testing.T) {
 
 	flush(recorder)
 
-	archived := sink.ofType(types.InsightsEventIssueArchived)
+	archived := sink.ofType(storage.InsightsEventIssueArchived)
 	require.Len(t, archived, 1)
 	assert.Equal(t, "archivable", archived[0].IssueID)
-	assert.Equal(t, types.InsightsReasonTerminated, archived[0].Reason)
-	assert.InDelta(t, 7200, archived[0].Values[types.InsightsValueOpenSeconds], 5)
+	assert.Equal(t, storage.InsightsReasonTerminated, archived[0].Reason)
+	assert.InDelta(t, 7200, archived[0].Values[storage.InsightsValueOpenSeconds], 5)
 
-	stats := sink.ofType(types.InsightsEventChannelStats)
+	stats := sink.ofType(storage.InsightsEventChannelStats)
 	require.Len(t, stats, 1)
 	assert.Equal(t, 1, stats[0].Count)
-	assert.InDelta(t, 1.0, stats[0].Values[types.InsightsValueOpen], 0)
-	assert.InDelta(t, 1.0, stats[0].Values[types.InsightsValueMuted], 0)
-	assert.InDelta(t, 1.0, stats[0].Values[types.InsightsValueAlerting], 0)
+	assert.InDelta(t, 1.0, stats[0].Values[storage.InsightsValueOpen], 0)
+	assert.InDelta(t, 1.0, stats[0].Values[storage.InsightsValueMuted], 0)
+	assert.InDelta(t, 1.0, stats[0].Values[storage.InsightsValueAlerting], 0)
 	assert.Equal(t, insightsTestChannel, stats[0].Detail, "channel name")
 }
 
@@ -427,7 +428,7 @@ func TestChannelManager_RecordChannelStats_Interval(t *testing.T) {
 			cm.recordChannelStats(tt.now, tt.prev, tt.issues)
 			flush(recorder)
 
-			stats := sink.ofType(types.InsightsEventChannelStats)
+			stats := sink.ofType(storage.InsightsEventChannelStats)
 			if !tt.wantRec {
 				assert.Empty(t, stats)
 				return
@@ -443,7 +444,7 @@ func TestChannelManager_RecordChannelStats_Interval(t *testing.T) {
 
 			require.Len(t, stats, 1)
 			assert.Equal(t, wantCount, stats[0].Count)
-			assert.InDelta(t, float64(wantCount), stats[0].Values[types.InsightsValueAlerting], 0)
+			assert.InDelta(t, float64(wantCount), stats[0].Values[storage.InsightsValueAlerting], 0)
 		})
 	}
 }
@@ -481,7 +482,7 @@ func TestChannelManager_RecordChannelStats_MultipleInstances(t *testing.T) {
 
 	flush(recorder)
 
-	assert.Len(t, sink.ofType(types.InsightsEventChannelStats), 4, "one snapshot per 5 minute window")
+	assert.Len(t, sink.ofType(storage.InsightsEventChannelStats), 4, "one snapshot per 5 minute window")
 }
 
 // TestChannelManager_Insights_Isolation proves that a misbehaving insights sink or a full buffer never affects

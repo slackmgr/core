@@ -2,6 +2,7 @@ package insights
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -10,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/slackmgr/types"
+	"github.com/slackmgr/core/storage"
 )
 
 // Default service settings. See the corresponding [ServiceOption] functions.
@@ -21,12 +22,23 @@ const (
 	DefaultTimelineRange        = 90 * 24 * time.Hour
 )
 
+// IssueReader reads the open issues from the database. It is implemented by all databases that can be used by the
+// Slack Manager.
+type IssueReader interface {
+	// FindActiveChannels returns the IDs of all channels with at least one open issue.
+	FindActiveChannels(ctx context.Context) ([]string, error)
+
+	// LoadOpenIssuesInChannel loads all open (non-archived) issues in a channel, keyed by issue ID and with the
+	// opaque issue JSON as value.
+	LoadOpenIssuesInChannel(ctx context.Context, channelID string) (map[string]json.RawMessage, error)
+}
+
 // ServiceOption configures a [Service].
 type ServiceOption func(*Service)
 
-// WithDB sets a database used for current state queries when no [types.InsightsReader] is available
-// (any [types.DB] implementation works, via FindActiveChannels and LoadOpenIssuesInChannel).
-func WithDB(db types.DB) ServiceOption {
+// WithDB sets a database used for current state queries when no [storage.InsightsReader] is available
+// (see [Service.CurrentState]).
+func WithDB(db IssueReader) ServiceOption {
 	return func(s *Service) { s.db = db }
 }
 
@@ -45,14 +57,14 @@ func WithCurrentStateCacheTTL(d time.Duration) ServiceOption {
 	return func(s *Service) { s.cacheTTL = max(d, 0) }
 }
 
-// Service answers dashboard-style questions about the Slack Manager, on top of a [types.InsightsReader].
+// Service answers dashboard-style questions about the Slack Manager, on top of a [storage.InsightsReader].
 //
 // Activity methods (summaries, series, breakdowns, lifecycle statistics, timelines) require an insights reader,
-// and return [types.ErrInsightsNotSupported] without one. [Service.CurrentState] also works with any
-// [types.DB] set with [WithDB]. A Service is safe for concurrent use.
+// and return [storage.ErrInsightsNotSupported] without one. [Service.CurrentState] also works with any
+// [IssueReader] set with [WithDB]. A Service is safe for concurrent use.
 type Service struct {
-	reader   types.InsightsReader
-	db       types.DB
+	reader   storage.InsightsReader
+	db       IssueReader
 	now      func() time.Time
 	cacheTTL time.Duration
 
@@ -67,7 +79,7 @@ type cachedState struct {
 
 // New creates a [Service] on top of reader. The reader may be nil, in which case only [Service.CurrentState]
 // works, and only if a database is set with [WithDB].
-func New(reader types.InsightsReader, opts ...ServiceOption) *Service {
+func New(reader storage.InsightsReader, opts ...ServiceOption) *Service {
 	s := &Service{
 		reader:   reader,
 		now:      time.Now,
@@ -82,12 +94,12 @@ func New(reader types.InsightsReader, opts ...ServiceOption) *Service {
 	return s
 }
 
-// NewFromDB creates a [Service] for a database. If db implements [types.InsightsReaderProvider] and returns a
+// NewFromDB creates a [Service] for a database. If db implements [storage.InsightsReaderProvider] and returns a
 // non-nil reader, all methods are supported; otherwise only [Service.CurrentState] is.
-func NewFromDB(db types.DB, opts ...ServiceOption) *Service {
-	var reader types.InsightsReader
+func NewFromDB(db IssueReader, opts ...ServiceOption) *Service {
+	var reader storage.InsightsReader
 
-	if provider, ok := db.(types.InsightsReaderProvider); ok {
+	if provider, ok := db.(storage.InsightsReaderProvider); ok {
 		reader = provider.InsightsReader()
 	}
 
@@ -112,8 +124,8 @@ type Filter struct {
 	Clients    []string  `json:"clients,omitempty"`
 }
 
-func (f Filter) toTypes() types.InsightsFilter {
-	return types.InsightsFilter{From: f.From, To: f.To, ChannelIDs: f.ChannelIDs, Clients: f.Clients}
+func (f Filter) toTypes() storage.InsightsFilter {
+	return storage.InsightsFilter{From: f.From, To: f.To, ChannelIDs: f.ChannelIDs, Clients: f.Clients}
 }
 
 // errClientsFilterNotSupported is returned by queries over channel snapshots, which have no client.
@@ -121,8 +133,8 @@ var errClientsFilterNotSupported = errors.New("the clients filter is not support
 
 // Metric identifies a series of events: an event type, optionally restricted to one reason.
 type Metric struct {
-	Type   types.InsightsEventType `json:"type"`
-	Reason string                  `json:"reason,omitempty"`
+	Type   storage.InsightsEventType `json:"type"`
+	Reason string                    `json:"reason,omitempty"`
 }
 
 // String returns "type" or "type/reason".
@@ -142,7 +154,7 @@ type Count struct {
 
 // --- Summary ---
 
-// AlertSummary counts alert outcomes. See the types.InsightsEventAlert* constants for precise definitions.
+// AlertSummary counts alert outcomes. See the storage.InsightsEventAlert* constants for precise definitions.
 type AlertSummary struct {
 	// Accepted is the number of alerts fully processed by the manager (NewIssue + FireAndForget + Grouped + Ignored).
 	Accepted int64 `json:"accepted"`
@@ -169,7 +181,7 @@ type AlertSummary struct {
 	RejectedByReason map[string]int64 `json:"rejectedByReason"`
 }
 
-// IssueSummary counts issue lifecycle events. See the types.InsightsEventIssue* constants for precise definitions.
+// IssueSummary counts issue lifecycle events. See the storage.InsightsEventIssue* constants for precise definitions.
 type IssueSummary struct {
 	Created int64 `json:"created"`
 
@@ -232,9 +244,9 @@ func (s *Service) Summary(ctx context.Context, f Filter) (*Summary, error) {
 		return nil, err
 	}
 
-	rows, err := s.count(ctx, &types.InsightsCountQuery{
+	rows, err := s.count(ctx, &storage.InsightsCountQuery{
 		InsightsFilter:   f.toTypes(),
-		InsightsGrouping: types.InsightsGrouping{GroupBy: []types.InsightsDimension{types.InsightsDimensionType, types.InsightsDimensionReason}},
+		InsightsGrouping: storage.InsightsGrouping{GroupBy: []storage.InsightsDimension{storage.InsightsDimensionType, storage.InsightsDimensionReason}},
 	})
 	if err != nil {
 		return nil, err
@@ -260,9 +272,9 @@ func (s *Service) Summary(ctx context.Context, f Filter) (*Summary, error) {
 
 	sum.Alerts.Accepted = sum.Alerts.NewIssue + sum.Alerts.FireAndForget + sum.Alerts.Grouped + sum.Alerts.Ignored
 
-	distinct, err := s.count(ctx, &types.InsightsCountQuery{
-		InsightsFilter: withTypes(f.toTypes(), types.InsightsEventIssueUpdated),
-		Distinct:       types.InsightsDimensionIssue,
+	distinct, err := s.count(ctx, &storage.InsightsCountQuery{
+		InsightsFilter: withTypes(f.toTypes(), storage.InsightsEventIssueUpdated),
+		Distinct:       storage.InsightsDimensionIssue,
 	})
 	if err != nil {
 		return nil, err
@@ -273,103 +285,103 @@ func (s *Service) Summary(ctx context.Context, f Filter) (*Summary, error) {
 	}
 
 	// Gap events are not channel specific, so they are counted across all channels.
-	lost, err := s.stats(ctx, &types.InsightsStatsQuery{
-		InsightsFilter: withTypes(types.InsightsFilter{From: f.From, To: f.To}, types.InsightsEventGap),
-		ValueKey:       types.InsightsValueLostEvents,
-		Aggregates:     []types.InsightsAggregate{types.InsightsAggregateSum},
+	lost, err := s.stats(ctx, &storage.InsightsStatsQuery{
+		InsightsFilter: withTypes(storage.InsightsFilter{From: f.From, To: f.To}, storage.InsightsEventGap),
+		ValueKey:       storage.InsightsValueLostEvents,
+		Aggregates:     []storage.InsightsAggregate{storage.InsightsAggregateSum},
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	if len(lost) > 0 {
-		sum.LostEvents = int64(lost[0].Values[types.InsightsAggregateSum])
+		sum.LostEvents = int64(lost[0].Values[storage.InsightsAggregateSum])
 	}
 
 	return sum, nil
 }
 
-func (sum *Summary) add(t types.InsightsEventType, reason string, n int64) {
+func (sum *Summary) add(t storage.InsightsEventType, reason string, n int64) {
 	a, i, p := &sum.Alerts, &sum.Issues, &sum.SlackPosts
 
 	switch t {
-	case types.InsightsEventAlertNewIssue:
+	case storage.InsightsEventAlertNewIssue:
 		a.NewIssue += n
-	case types.InsightsEventAlertFireAndForget:
+	case storage.InsightsEventAlertFireAndForget:
 		a.FireAndForget += n
-	case types.InsightsEventAlertGrouped:
+	case storage.InsightsEventAlertGrouped:
 		a.Grouped += n
-	case types.InsightsEventAlertIgnored:
+	case storage.InsightsEventAlertIgnored:
 		a.Ignored += n
 		a.IgnoredByReason[reason] += n
-	case types.InsightsEventAlertDropped:
+	case storage.InsightsEventAlertDropped:
 		a.Dropped += n
 		a.DroppedByReason[reason] += n
-	case types.InsightsEventAlertRetried:
+	case storage.InsightsEventAlertRetried:
 		a.Retried += n
 		a.RetriedByReason[reason] += n
-	case types.InsightsEventAlertQueued:
+	case storage.InsightsEventAlertQueued:
 		a.Queued += n
-	case types.InsightsEventAlertFiltered:
+	case storage.InsightsEventAlertFiltered:
 		a.Filtered += n
 		a.FilteredByReason[reason] += n
-	case types.InsightsEventAlertRejected:
+	case storage.InsightsEventAlertRejected:
 		a.Rejected += n
 		a.RejectedByReason[reason] += n
-	case types.InsightsEventIssueCreated:
+	case storage.InsightsEventIssueCreated:
 		i.Created += n
-	case types.InsightsEventIssueUpdated:
+	case storage.InsightsEventIssueUpdated:
 		i.Updates += n
-	case types.InsightsEventIssueResolved:
+	case storage.InsightsEventIssueResolved:
 		i.Resolved += n
 		i.ResolvedByReason[reason] += n
-	case types.InsightsEventIssueReopened:
+	case storage.InsightsEventIssueReopened:
 		i.Reopened += n
 		i.ReopenedByReason[reason] += n
-	case types.InsightsEventIssueEscalated:
+	case storage.InsightsEventIssueEscalated:
 		i.Escalated += n
-	case types.InsightsEventIssueMoved:
+	case storage.InsightsEventIssueMoved:
 		i.Moved += n
 		i.MovedByReason[reason] += n
-	case types.InsightsEventIssueArchived:
+	case storage.InsightsEventIssueArchived:
 		i.Archived += n
 		i.ArchivedByReason[reason] += n
-	case types.InsightsEventCommandExecuted, types.InsightsEventCommandFailed, types.InsightsEventCommandSkipped:
+	case storage.InsightsEventCommandExecuted, storage.InsightsEventCommandFailed, storage.InsightsEventCommandSkipped:
 		c := sum.Commands[reason]
 
 		switch t { //nolint:exhaustive // Only command types reach here
-		case types.InsightsEventCommandExecuted:
+		case storage.InsightsEventCommandExecuted:
 			c.Executed += n
-		case types.InsightsEventCommandFailed:
+		case storage.InsightsEventCommandFailed:
 			c.Failed += n
 		default:
 			c.Skipped += n
 		}
 
 		sum.Commands[reason] = c
-	case types.InsightsEventWebhookSucceeded:
+	case storage.InsightsEventWebhookSucceeded:
 		sum.Webhooks.Succeeded += n
-	case types.InsightsEventWebhookFailed:
+	case storage.InsightsEventWebhookFailed:
 		sum.Webhooks.Failed += n
-	case types.InsightsEventSlackPostCreated:
+	case storage.InsightsEventSlackPostCreated:
 		p.Created += n
-	case types.InsightsEventSlackPostUpdated:
+	case storage.InsightsEventSlackPostUpdated:
 		p.Updated += n
-	case types.InsightsEventSlackPostDeleted:
+	case storage.InsightsEventSlackPostDeleted:
 		p.Deleted += n
-	case types.InsightsEventSlackPostThrottled:
+	case storage.InsightsEventSlackPostThrottled:
 		p.Throttled += n
-	case types.InsightsEventSlackPostFailed:
+	case storage.InsightsEventSlackPostFailed:
 		p.Failed += n
 		p.FailedByReason[reason] += n
-	case types.InsightsEventChannelStats, types.InsightsEventChannelRateLimit, types.InsightsEventGap:
+	case storage.InsightsEventChannelStats, storage.InsightsEventChannelRateLimit, storage.InsightsEventGap:
 		// Not part of the activity counts; gap events are reported as LostEvents.
 	default:
 		// Unknown event types (e.g. added in a newer version) are ignored.
 	}
 }
 
-func withTypes(f types.InsightsFilter, eventTypes ...types.InsightsEventType) types.InsightsFilter {
+func withTypes(f storage.InsightsFilter, eventTypes ...storage.InsightsEventType) storage.InsightsFilter {
 	f.Types = eventTypes
 	return f
 }
@@ -405,8 +417,8 @@ type Series struct {
 // Series returns time series of event counts.
 //
 // The underlying query returns one row per bucket, event type, reason (only if a metric has a reason) and
-// channel (only with ByChannel). If that exceeds [types.MaxInsightsRows], it fails with
-// [types.ErrInsightsTooManyRows]; use a shorter time range, a larger bucket or fewer channels.
+// channel (only with ByChannel). If that exceeds [storage.MaxInsightsRows], it fails with
+// [storage.ErrInsightsTooManyRows]; use a shorter time range, a larger bucket or fewer channels.
 func (s *Service) Series(ctx context.Context, q SeriesQuery) (*Series, error) {
 	if err := s.requireReader(); err != nil {
 		return nil, err
@@ -416,27 +428,27 @@ func (s *Service) Series(ctx context.Context, q SeriesQuery) (*Series, error) {
 		return nil, errors.New("at least one metric is required")
 	}
 
-	groupBy := []types.InsightsDimension{types.InsightsDimensionBucket, types.InsightsDimensionType}
+	groupBy := []storage.InsightsDimension{storage.InsightsDimensionBucket, storage.InsightsDimensionType}
 
 	// Grouping by reason multiplies the number of rows, so only do it if a metric needs it.
 	if slices.ContainsFunc(q.Metrics, func(m Metric) bool { return m.Reason != "" }) {
-		groupBy = append(groupBy, types.InsightsDimensionReason)
+		groupBy = append(groupBy, storage.InsightsDimensionReason)
 	}
 
 	if q.ByChannel {
-		groupBy = append(groupBy, types.InsightsDimensionChannel)
+		groupBy = append(groupBy, storage.InsightsDimensionChannel)
 	}
 
-	eventTypes := make([]types.InsightsEventType, 0, len(q.Metrics))
+	eventTypes := make([]storage.InsightsEventType, 0, len(q.Metrics))
 	for _, m := range q.Metrics {
 		if !slices.Contains(eventTypes, m.Type) {
 			eventTypes = append(eventTypes, m.Type)
 		}
 	}
 
-	rows, err := s.count(ctx, &types.InsightsCountQuery{
+	rows, err := s.count(ctx, &storage.InsightsCountQuery{
 		InsightsFilter:   withTypes(q.toTypes(), eventTypes...),
-		InsightsGrouping: types.InsightsGrouping{GroupBy: groupBy, Bucket: q.Bucket},
+		InsightsGrouping: storage.InsightsGrouping{GroupBy: groupBy, Bucket: q.Bucket},
 	})
 	if err != nil {
 		return nil, err
@@ -473,11 +485,11 @@ func (s *Service) Series(ctx context.Context, q SeriesQuery) (*Series, error) {
 // alerting issues only.
 // Series keys are channel IDs. The value of a bucket is the highest snapshot in it; buckets without a
 // snapshot are zero, so choose a bucket at least as large as the channel stats interval (default 5 minutes).
-// If the number of buckets times the number of channels exceeds [types.MaxInsightsRows], it fails with
-// [types.ErrInsightsTooManyRows]; use a shorter time range, a larger bucket or fewer channels.
+// If the number of buckets times the number of channels exceeds [storage.MaxInsightsRows], it fails with
+// [storage.ErrInsightsTooManyRows]; use a shorter time range, a larger bucket or fewer channels.
 // Channel snapshots have no client, so a filter with Clients is rejected.
 func (s *Service) OpenIssuesSeries(ctx context.Context, f Filter, bucket time.Duration) (*Series, error) {
-	return s.channelStatsSeries(ctx, f, bucket, types.InsightsValueOpen)
+	return s.channelStatsSeries(ctx, f, bucket, storage.InsightsValueOpen)
 }
 
 // AlertingIssuesSeries returns the number of alerting issues over time, per channel, from channel snapshots.
@@ -485,11 +497,11 @@ func (s *Service) OpenIssuesSeries(ctx context.Context, f Filter, bucket time.Du
 // fire-and-forget notifications are not counted.
 // Series keys are channel IDs. The value of a bucket is the highest snapshot in it; buckets without a
 // snapshot are zero, so choose a bucket at least as large as the channel stats interval (default 5 minutes).
-// If the number of buckets times the number of channels exceeds [types.MaxInsightsRows], it fails with
-// [types.ErrInsightsTooManyRows]; use a shorter time range, a larger bucket or fewer channels.
+// If the number of buckets times the number of channels exceeds [storage.MaxInsightsRows], it fails with
+// [storage.ErrInsightsTooManyRows]; use a shorter time range, a larger bucket or fewer channels.
 // Channel snapshots have no client, so a filter with Clients is rejected.
 func (s *Service) AlertingIssuesSeries(ctx context.Context, f Filter, bucket time.Duration) (*Series, error) {
-	return s.channelStatsSeries(ctx, f, bucket, types.InsightsValueAlerting)
+	return s.channelStatsSeries(ctx, f, bucket, storage.InsightsValueAlerting)
 }
 
 func newSeries(from, to time.Time, bucket time.Duration) *Series {
@@ -541,12 +553,12 @@ func (s *Series) add(key string, bucket time.Time, value float64) {
 // Breakdown returns the top values of a dimension for events of a metric, highest count first.
 // For example, the noisiest route keys for new issues, or the most common reasons for dropped alerts.
 // A limit of zero means [DefaultTopN].
-func (s *Service) Breakdown(ctx context.Context, f Filter, metric Metric, dimension types.InsightsDimension, limit int) ([]Count, error) {
+func (s *Service) Breakdown(ctx context.Context, f Filter, metric Metric, dimension storage.InsightsDimension, limit int) ([]Count, error) {
 	if err := s.requireReader(); err != nil {
 		return nil, err
 	}
 
-	if dimension == types.InsightsDimensionBucket {
+	if dimension == storage.InsightsDimensionBucket {
 		return nil, errors.New("bucket is not a valid breakdown dimension; use Series")
 	}
 
@@ -559,9 +571,9 @@ func (s *Service) Breakdown(ctx context.Context, f Filter, metric Metric, dimens
 		filter.Reasons = []string{metric.Reason}
 	}
 
-	rows, err := s.count(ctx, &types.InsightsCountQuery{
+	rows, err := s.count(ctx, &storage.InsightsCountQuery{
 		InsightsFilter:   filter,
-		InsightsGrouping: types.InsightsGrouping{GroupBy: []types.InsightsDimension{dimension}, Limit: limit},
+		InsightsGrouping: storage.InsightsGrouping{GroupBy: []storage.InsightsDimension{dimension}, Limit: limit},
 		OrderByCountDesc: true,
 	})
 	if err != nil {
@@ -576,33 +588,33 @@ func (s *Service) Breakdown(ctx context.Context, f Filter, metric Metric, dimens
 	return result, nil
 }
 
-func groupKeyValue(k types.InsightsGroupKey, d types.InsightsDimension) string {
+func groupKeyValue(k storage.InsightsGroupKey, d storage.InsightsDimension) string {
 	switch d { //nolint:exhaustive // Bucket is rejected by the callers
-	case types.InsightsDimensionChannel:
+	case storage.InsightsDimensionChannel:
 		return k.ChannelID
-	case types.InsightsDimensionRelatedChannel:
+	case storage.InsightsDimensionRelatedChannel:
 		return k.RelatedChannelID
-	case types.InsightsDimensionType:
+	case storage.InsightsDimensionType:
 		return string(k.Type)
-	case types.InsightsDimensionReason:
+	case storage.InsightsDimensionReason:
 		return k.Reason
-	case types.InsightsDimensionSeverity:
+	case storage.InsightsDimensionSeverity:
 		return string(k.Severity)
-	case types.InsightsDimensionRouteKey:
+	case storage.InsightsDimensionRouteKey:
 		return k.RouteKey
-	case types.InsightsDimensionAlertType:
+	case storage.InsightsDimensionAlertType:
 		return k.AlertType
-	case types.InsightsDimensionHost:
+	case storage.InsightsDimensionHost:
 		return k.Host
-	case types.InsightsDimensionAuthor:
+	case storage.InsightsDimensionAuthor:
 		return k.Author
-	case types.InsightsDimensionClient:
+	case storage.InsightsDimensionClient:
 		return k.Client
-	case types.InsightsDimensionActor:
+	case storage.InsightsDimensionActor:
 		return k.ActorID
-	case types.InsightsDimensionCorrelationID:
+	case storage.InsightsDimensionCorrelationID:
 		return k.CorrelationID
-	case types.InsightsDimensionIssue:
+	case storage.InsightsDimensionIssue:
 		return k.IssueID
 	default:
 		return ""
@@ -625,7 +637,7 @@ type ValueStats struct {
 type LifecycleStats struct {
 	Filter Filter `json:"filter"`
 
-	// Archived is the number of archived issues, and ByResolution how they ended (see [types.InsightsEventIssueArchived]).
+	// Archived is the number of archived issues, and ByResolution how they ended (see [storage.InsightsEventIssueArchived]).
 	Archived     int64            `json:"archived"`
 	ByResolution map[string]int64 `json:"byResolution"`
 
@@ -655,11 +667,11 @@ func (s *Service) Lifecycle(ctx context.Context, f Filter) (*LifecycleStats, err
 		return nil, err
 	}
 
-	filter := withTypes(f.toTypes(), types.InsightsEventIssueArchived)
+	filter := withTypes(f.toTypes(), storage.InsightsEventIssueArchived)
 
-	rows, err := s.count(ctx, &types.InsightsCountQuery{
+	rows, err := s.count(ctx, &storage.InsightsCountQuery{
 		InsightsFilter:   filter,
-		InsightsGrouping: types.InsightsGrouping{GroupBy: []types.InsightsDimension{types.InsightsDimensionReason}},
+		InsightsGrouping: storage.InsightsGrouping{GroupBy: []storage.InsightsDimension{storage.InsightsDimensionReason}},
 	})
 	if err != nil {
 		return nil, err
@@ -673,20 +685,20 @@ func (s *Service) Lifecycle(ctx context.Context, f Filter) (*LifecycleStats, err
 	}
 
 	targets := map[string]*ValueStats{
-		types.InsightsValueOpenSeconds:                     &result.OpenSeconds,
-		types.InsightsValueTimeToResolveSeconds:            &result.TimeToResolveSeconds,
-		types.InsightsValueTimeToFirstInvestigationSeconds: &result.TimeToFirstInvestigationSeconds,
-		types.InsightsValueAlertCount:                      &result.AlertsPerIssue,
-		types.InsightsValueReopenCount:                     &result.ReopensPerIssue,
+		storage.InsightsValueOpenSeconds:                     &result.OpenSeconds,
+		storage.InsightsValueTimeToResolveSeconds:            &result.TimeToResolveSeconds,
+		storage.InsightsValueTimeToFirstInvestigationSeconds: &result.TimeToFirstInvestigationSeconds,
+		storage.InsightsValueAlertCount:                      &result.AlertsPerIssue,
+		storage.InsightsValueReopenCount:                     &result.ReopensPerIssue,
 	}
 
 	for key, target := range targets {
-		stats, err := s.stats(ctx, &types.InsightsStatsQuery{
+		stats, err := s.stats(ctx, &storage.InsightsStatsQuery{
 			InsightsFilter: filter,
 			ValueKey:       key,
-			Aggregates: []types.InsightsAggregate{
-				types.InsightsAggregateAvg, types.InsightsAggregateP50, types.InsightsAggregateP90,
-				types.InsightsAggregateP99, types.InsightsAggregateMax,
+			Aggregates: []storage.InsightsAggregate{
+				storage.InsightsAggregateAvg, storage.InsightsAggregateP50, storage.InsightsAggregateP90,
+				storage.InsightsAggregateP99, storage.InsightsAggregateMax,
 			},
 		})
 		if err != nil {
@@ -697,26 +709,26 @@ func (s *Service) Lifecycle(ctx context.Context, f Filter) (*LifecycleStats, err
 			v := stats[0].Values
 			*target = ValueStats{
 				Count: stats[0].Count,
-				Avg:   v[types.InsightsAggregateAvg],
-				P50:   v[types.InsightsAggregateP50],
-				P90:   v[types.InsightsAggregateP90],
-				P99:   v[types.InsightsAggregateP99],
-				Max:   v[types.InsightsAggregateMax],
+				Avg:   v[storage.InsightsAggregateAvg],
+				P50:   v[storage.InsightsAggregateP50],
+				P90:   v[storage.InsightsAggregateP90],
+				P99:   v[storage.InsightsAggregateP99],
+				Max:   v[storage.InsightsAggregateMax],
 			}
 		}
 	}
 
-	notified, err := s.stats(ctx, &types.InsightsStatsQuery{
+	notified, err := s.stats(ctx, &storage.InsightsStatsQuery{
 		InsightsFilter: filter,
-		ValueKey:       types.InsightsValueNotified,
-		Aggregates:     []types.InsightsAggregate{types.InsightsAggregateSum},
+		ValueKey:       storage.InsightsValueNotified,
+		Aggregates:     []storage.InsightsAggregate{storage.InsightsAggregateSum},
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	if len(notified) > 0 {
-		result.Notified = int64(notified[0].Values[types.InsightsAggregateSum])
+		result.Notified = int64(notified[0].Values[storage.InsightsAggregateSum])
 	}
 
 	return result, nil
@@ -743,10 +755,10 @@ func (s *Service) Flapping(ctx context.Context, f Filter, minReopens int64, limi
 		limit = DefaultTopN
 	}
 
-	rows, err := s.count(ctx, &types.InsightsCountQuery{
-		InsightsFilter: withTypes(f.toTypes(), types.InsightsEventIssueReopened),
-		InsightsGrouping: types.InsightsGrouping{
-			GroupBy: []types.InsightsDimension{types.InsightsDimensionIssue, types.InsightsDimensionChannel, types.InsightsDimensionCorrelationID},
+	rows, err := s.count(ctx, &storage.InsightsCountQuery{
+		InsightsFilter: withTypes(f.toTypes(), storage.InsightsEventIssueReopened),
+		InsightsGrouping: storage.InsightsGrouping{
+			GroupBy: []storage.InsightsDimension{storage.InsightsDimensionIssue, storage.InsightsDimensionChannel, storage.InsightsDimensionCorrelationID},
 			Limit:   limit,
 		},
 		OrderByCountDesc: true,
@@ -781,21 +793,21 @@ func (s *Service) MoveFlows(ctx context.Context, f Filter) ([]MoveFlow, error) {
 		return nil, err
 	}
 
-	grouping := types.InsightsGrouping{GroupBy: []types.InsightsDimension{
-		types.InsightsDimensionChannel, types.InsightsDimensionRelatedChannel, types.InsightsDimensionReason,
+	grouping := storage.InsightsGrouping{GroupBy: []storage.InsightsDimension{
+		storage.InsightsDimensionChannel, storage.InsightsDimensionRelatedChannel, storage.InsightsDimensionReason,
 	}}
 
-	filters := []types.InsightsFilter{withTypes(f.toTypes(), types.InsightsEventIssueMoved)}
+	filters := []storage.InsightsFilter{withTypes(f.toTypes(), storage.InsightsEventIssueMoved)}
 
 	if len(f.ChannelIDs) > 0 {
-		incoming := withTypes(types.InsightsFilter{From: f.From, To: f.To, RelatedChannelIDs: f.ChannelIDs, Clients: f.Clients}, types.InsightsEventIssueMoved)
+		incoming := withTypes(storage.InsightsFilter{From: f.From, To: f.To, RelatedChannelIDs: f.ChannelIDs, Clients: f.Clients}, storage.InsightsEventIssueMoved)
 		filters = append(filters, incoming)
 	}
 
 	flows := map[MoveFlow]int64{}
 
 	for _, filter := range filters {
-		rows, err := s.count(ctx, &types.InsightsCountQuery{InsightsFilter: filter, InsightsGrouping: grouping})
+		rows, err := s.count(ctx, &storage.InsightsCountQuery{InsightsFilter: filter, InsightsGrouping: grouping})
 		if err != nil {
 			return nil, err
 		}
@@ -839,13 +851,13 @@ type TimelineQuery struct {
 	From time.Time
 	To   time.Time
 
-	// Cursor continues a previous page. Limit is the page size (zero means [types.DefaultInsightsPageSize]).
+	// Cursor continues a previous page. Limit is the page size (zero means [storage.DefaultInsightsPageSize]).
 	Cursor string
 	Limit  int
 }
 
 // IssueTimeline returns the events of one issue, oldest first, for a drill-down view.
-func (s *Service) IssueTimeline(ctx context.Context, q TimelineQuery) (*types.InsightsEventPage, error) {
+func (s *Service) IssueTimeline(ctx context.Context, q TimelineQuery) (*storage.InsightsEventPage, error) {
 	if err := s.requireReader(); err != nil {
 		return nil, err
 	}
@@ -864,15 +876,15 @@ func (s *Service) IssueTimeline(ctx context.Context, q TimelineQuery) (*types.In
 		from = to.Add(-DefaultTimelineRange)
 	}
 
-	return s.Events(ctx, &types.InsightsListQuery{
-		InsightsFilter: types.InsightsFilter{From: from, To: to, IssueID: q.IssueID},
+	return s.Events(ctx, &storage.InsightsListQuery{
+		InsightsFilter: storage.InsightsFilter{From: from, To: to, IssueID: q.IssueID},
 		Cursor:         q.Cursor,
 		Limit:          q.Limit,
 	})
 }
 
 // Events returns a page of events matching the query.
-func (s *Service) Events(ctx context.Context, q *types.InsightsListQuery) (*types.InsightsEventPage, error) {
+func (s *Service) Events(ctx context.Context, q *storage.InsightsListQuery) (*storage.InsightsEventPage, error) {
 	if err := s.requireReader(); err != nil {
 		return nil, err
 	}
@@ -891,7 +903,7 @@ func (s *Service) Events(ctx context.Context, q *types.InsightsListQuery) (*type
 
 func (s *Service) requireReader() error {
 	if s.reader == nil {
-		return types.ErrInsightsNotSupported
+		return storage.ErrInsightsNotSupported
 	}
 
 	return nil
@@ -907,14 +919,14 @@ func (s *Service) channelStatsSeries(ctx context.Context, f Filter, bucket time.
 		return nil, errClientsFilterNotSupported
 	}
 
-	rows, err := s.stats(ctx, &types.InsightsStatsQuery{
-		InsightsFilter: withTypes(f.toTypes(), types.InsightsEventChannelStats),
-		InsightsGrouping: types.InsightsGrouping{
-			GroupBy: []types.InsightsDimension{types.InsightsDimensionBucket, types.InsightsDimensionChannel},
+	rows, err := s.stats(ctx, &storage.InsightsStatsQuery{
+		InsightsFilter: withTypes(f.toTypes(), storage.InsightsEventChannelStats),
+		InsightsGrouping: storage.InsightsGrouping{
+			GroupBy: []storage.InsightsDimension{storage.InsightsDimensionBucket, storage.InsightsDimensionChannel},
 			Bucket:  bucket,
 		},
 		ValueKey:   valueKey,
-		Aggregates: []types.InsightsAggregate{types.InsightsAggregateMax},
+		Aggregates: []storage.InsightsAggregate{storage.InsightsAggregateMax},
 	})
 	if err != nil {
 		return nil, err
@@ -923,13 +935,13 @@ func (s *Service) channelStatsSeries(ctx context.Context, f Filter, bucket time.
 	series := newSeries(f.From, f.To, bucket)
 
 	for _, r := range rows {
-		series.add(r.ChannelID, r.Bucket, r.Values[types.InsightsAggregateMax])
+		series.add(r.ChannelID, r.Bucket, r.Values[storage.InsightsAggregateMax])
 	}
 
 	return series, nil
 }
 
-func (s *Service) count(ctx context.Context, q *types.InsightsCountQuery) ([]*types.InsightsCountRow, error) {
+func (s *Service) count(ctx context.Context, q *storage.InsightsCountQuery) ([]*storage.InsightsCountRow, error) {
 	if err := q.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid query: %w", err)
 	}
@@ -942,7 +954,7 @@ func (s *Service) count(ctx context.Context, q *types.InsightsCountQuery) ([]*ty
 	return rows, nil
 }
 
-func (s *Service) stats(ctx context.Context, q *types.InsightsStatsQuery) ([]*types.InsightsStatsRow, error) {
+func (s *Service) stats(ctx context.Context, q *storage.InsightsStatsQuery) ([]*storage.InsightsStatsRow, error) {
 	if err := q.Validate(); err != nil {
 		return nil, fmt.Errorf("invalid query: %w", err)
 	}

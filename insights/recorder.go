@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/slackmgr/core/storage"
 	"github.com/slackmgr/types"
 )
 
@@ -116,7 +117,7 @@ func WithErrorLogInterval(d time.Duration) RecorderOption {
 	}
 }
 
-// Recorder records [types.InsightsEvent] values asynchronously to a [types.InsightsSink].
+// Recorder records [storage.InsightsEvent] values asynchronously to a [storage.InsightsSink].
 //
 // The Recorder is designed to never affect the code that records events:
 //   - [Recorder.Record] never blocks. Events are put in a bounded buffer, and dropped (and counted) when it is full.
@@ -128,15 +129,15 @@ func WithErrorLogInterval(d time.Duration) RecorderOption {
 // A nil *Recorder is valid and records nothing, so callers can use it without checks. Use [Recorder.Enabled] to
 // skip building events entirely when recording is disabled.
 //
-// Lost events are reported in the event stream itself, as an [types.InsightsEventGap] event written after the
+// Lost events are reported in the event stream itself, as an [storage.InsightsEventGap] event written after the
 // next successful write.
 type Recorder struct {
-	sink    types.InsightsSink
+	sink    storage.InsightsSink
 	logger  types.Logger
 	metrics types.Metrics
 	opts    recorderOptions
 
-	ch chan types.InsightsEvent
+	ch chan storage.InsightsEvent
 
 	// droppedFull counts all events dropped by Record because the buffer was full. It is only incremented.
 	droppedFull atomic.Int64
@@ -163,7 +164,7 @@ type Recorder struct {
 
 // NewRecorder creates a [Recorder] writing to sink. It returns nil (a valid, disabled recorder) if sink is nil.
 // Call [Recorder.Start] to start writing, and [Recorder.Shutdown] to stop.
-func NewRecorder(sink types.InsightsSink, logger types.Logger, metrics types.Metrics, opts ...RecorderOption) *Recorder {
+func NewRecorder(sink storage.InsightsSink, logger types.Logger, metrics types.Metrics, opts ...RecorderOption) *Recorder {
 	if sink == nil {
 		return nil
 	}
@@ -202,7 +203,7 @@ func NewRecorder(sink types.InsightsSink, logger types.Logger, metrics types.Met
 		logger:         logger,
 		metrics:        metrics,
 		opts:           o,
-		ch:             make(chan types.InsightsEvent, o.bufferSize),
+		ch:             make(chan storage.InsightsEvent, o.bufferSize),
 		stopCh:         make(chan struct{}),
 		doneCh:         make(chan struct{}),
 		shutdownCtx:    shutdownCtx,
@@ -231,7 +232,7 @@ func (r *Recorder) Enabled() bool {
 // Record queues an event for writing. It never blocks: if the buffer is full, the event is dropped and counted.
 // If e.Time is zero, it is set to the current time. Record is safe for concurrent use, and may be called before
 // [Recorder.Start] and after [Recorder.Shutdown] (events are then buffered or dropped).
-func (r *Recorder) Record(e types.InsightsEvent) {
+func (r *Recorder) Record(e storage.InsightsEvent) {
 	if r == nil {
 		return
 	}
@@ -301,7 +302,7 @@ func (r *Recorder) Shutdown(timeout time.Duration) {
 func (r *Recorder) run() {
 	defer close(r.doneCh)
 
-	batch := make([]types.InsightsEvent, 0, r.opts.batchSize)
+	batch := make([]storage.InsightsEvent, 0, r.opts.batchSize)
 	ticker := time.NewTicker(r.opts.flushInterval)
 	defer ticker.Stop()
 
@@ -351,7 +352,7 @@ func (r *Recorder) run() {
 
 // drain writes the pending batch and the remaining buffered events until the buffer is empty, a write fails,
 // or the shutdown deadline passes. Events left unwritten are counted as dropped.
-func (r *Recorder) drain(batch []types.InsightsEvent) {
+func (r *Recorder) drain(batch []storage.InsightsEvent) {
 	defer r.flushMetrics()
 
 	r.deadlineMu.Lock()
@@ -398,7 +399,7 @@ func (r *Recorder) drain(batch []types.InsightsEvent) {
 
 // write normalizes and writes a batch, followed by a gap event if events were lost since the last successful write.
 // It returns true on success. Failures and panics are counted and logged, never propagated.
-func (r *Recorder) write(parent context.Context, batch []types.InsightsEvent) bool {
+func (r *Recorder) write(parent context.Context, batch []storage.InsightsEvent) bool {
 	now := time.Now().UTC()
 
 	for i := range batch {
@@ -409,12 +410,12 @@ func (r *Recorder) write(parent context.Context, batch []types.InsightsEvent) bo
 
 	events := batch
 	if r.lost > 0 {
-		events = append(make([]types.InsightsEvent, 0, len(batch)+1), batch...)
-		events = append(events, types.InsightsEvent{
+		events = append(make([]storage.InsightsEvent, 0, len(batch)+1), batch...)
+		events = append(events, storage.InsightsEvent{
 			Time:   now,
-			Type:   types.InsightsEventGap,
+			Type:   storage.InsightsEventGap,
 			Count:  int(r.lost),
-			Values: map[string]float64{types.InsightsValueLostEvents: float64(r.lost)},
+			Values: map[string]float64{storage.InsightsValueLostEvents: float64(r.lost)},
 		})
 	}
 
@@ -449,7 +450,7 @@ func (r *Recorder) write(parent context.Context, batch []types.InsightsEvent) bo
 }
 
 // safeWrite calls the sink, converting panics to errors.
-func (r *Recorder) safeWrite(ctx context.Context, events []types.InsightsEvent) (err error) {
+func (r *Recorder) safeWrite(ctx context.Context, events []storage.InsightsEvent) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("%w: %v", errSinkPanic, p)
