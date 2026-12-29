@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-29
+
 ### Added
 - `config.ParseAPISettings`: parses and validates a YAML file with API settings. It rejects unknown and duplicate fields, values that are not text, missing values and multiple YAML documents. Applications should use it instead of decoding the file themselves
 - `APISettings.Warnings`: describes settings that are valid, but probably not intended
@@ -988,7 +990,8 @@ Migration of host applications (alert clients are not affected):
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.50.0...HEAD
+[0.50.0]: https://github.com/slackmgr/core/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/slackmgr/core/compare/v0.48.2...v0.49.0
 [0.48.2]: https://github.com/slackmgr/core/compare/v0.48.1...v0.48.2
 [0.48.1]: https://github.com/slackmgr/core/compare/v0.48.0...v0.48.1
