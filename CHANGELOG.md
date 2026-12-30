@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-30
+
+### Added
+- Optional `domain` field on routes (`Route.Domain`): free text that does not affect routing, like `owner`. Returned by `GET /routes` and `GET /routes/match`. `APISettings.Warnings` reports domains that are only different in case. v0.50.0 rejects settings files with this field (`config.ParseAPISettings`), so upgrade before using it
+
+### Changed
+- Requires `github.com/slackmgr/types` v0.27.0
+
 ## [0.50.0] - 2026-12-29
 
 ### Added
@@ -990,7 +998,8 @@ Migration of host applications (alert clients are not affected):
 
 See git history for changes in v0.0.62 and earlier versions.
 
-[Unreleased]: https://github.com/slackmgr/core/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/slackmgr/core/compare/v0.51.0...HEAD
+[0.51.0]: https://github.com/slackmgr/core/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/slackmgr/core/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/slackmgr/core/compare/v0.48.2...v0.49.0
 [0.48.2]: https://github.com/slackmgr/core/compare/v0.48.1...v0.48.2
