@@ -76,6 +76,7 @@ routes:
   - name: payments             # required, unique
     description: Payments team # optional
     owner: team-payments       # optional
+    domain: Commerce           # optional
     keys: [payments, "checkout*"]
     channels:
       default: C1234567890
@@ -86,6 +87,7 @@ routes:
 - `*` at the start or end of a key is a wildcard: `checkout*`, `*-checkout`, `*-checkout-*`
 - The longest matching key of all routes decides which route is used, so the order of the routes does not matter. `payments` is preferred over `payments*`. Keys with a leading `*` are only used when no other key matches, in the order they are listed. The same key cannot be used twice
 - The alert type then decides the channel: the route's channel for the type, the route's `default`, the fallback's channel for the type, or the fallback's `default`. The `default` channels are not used for `strictAlertTypes`, so each of them must have a fallback channel. If a route has no channel for an alert, less specific routes are not tried
+- `owner` and `domain` are free text, and do not affect routing. `GET /routes` and `GET /routes/match` return them. Routing rules have no `domain`, so the `/mappings` endpoints do not return it
 - `routes`, `keySeparators` and `fallback` cannot be combined with `routingRules`. A file with both is rejected
 - The API endpoints for routing rules also work with routes, see `GET /mappings` in [API Server](#api-server-restapi)
 

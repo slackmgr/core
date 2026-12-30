@@ -150,12 +150,13 @@ func (s *APISettings) sharedChannelWarnings() []string {
 	return warnings
 }
 
-// spellingWarnings finds route names and owners that are only different in case.
+// spellingWarnings finds route names, owners and domains that are only different in case.
 func (s *APISettings) spellingWarnings() []string {
 	var warnings []string
 
 	names := make(map[string]string)
 	owners := make(map[string]string)
+	domains := make(map[string]string)
 
 	check := func(field, value string, seen map[string]string) {
 		key := strings.ToLower(value)
@@ -170,6 +171,7 @@ func (s *APISettings) spellingWarnings() []string {
 	for _, route := range s.Routes {
 		check("route names", route.Name, names)
 		check("owners", route.Owner, owners)
+		check("domains", route.Domain, domains)
 	}
 
 	return warnings

@@ -308,14 +308,14 @@ func TestAPISettings_Routes_JSON(t *testing.T) {
 		"keySeparators": ["-"],
 		"strictAlertTypes": ["compliance"],
 		"fallback": {"channels": {"default": "C0000000001", "compliance": "C0000000002"}},
-		"routes": [{"name": "DP", "description": "Data platform", "owner": "team-dp", "keys": ["dp"], "channels": {"default": "C1000000001"}}]
+		"routes": [{"name": "DP", "description": "Data platform", "owner": "team-dp", "domain": "  Data and AI ", "keys": ["dp"], "channels": {"default": "C1000000001"}}]
 	}`), &settings))
 	require.NoError(t, settings.InitAndValidate(&mockLogger{}))
 
 	result, ok := settings.MatchRoute("dp-x", "", &mockLogger{})
 	require.True(t, ok)
 	assert.Equal(t, &config.RouteResult{
-		Route:     &config.Route{Name: "DP", Description: "Data platform", Owner: "team-dp", Keys: []string{"dp"}, Channels: map[string]string{"default": chDP}},
+		Route:     &config.Route{Name: "DP", Description: "Data platform", Owner: "team-dp", Domain: "Data and AI", Keys: []string{"dp"}, Channels: map[string]string{"default": chDP}},
 		MatchType: types.RouteKeyMatchPrefix, Key: "dp", ChannelType: "default", Channel: chDP,
 	}, result)
 }

@@ -37,6 +37,7 @@ import (
 //	routes:
 //	  - name: "payments"
 //	    owner: "team-payments"
+//	    domain: "Commerce"
 //	    keys: ["payments", "checkout"]
 //	    channels:
 //	      default: "C1234567890"   # #payments-alerts
@@ -51,6 +52,10 @@ type Route struct {
 	// Owner is the owner of the route, typically a team. It is free text, and does not affect routing. Optional,
 	// with no default: an empty owner means that the owner is unknown.
 	Owner string `json:"owner" mapstructure:"owner" yaml:"owner"`
+
+	// Domain is the domain of the route, typically the part of the organization that the owner belongs to. It is
+	// free text, and does not affect routing. Optional, with no default.
+	Domain string `json:"domain" mapstructure:"domain" yaml:"domain"`
 
 	// Keys lists the keys that the route matches. At least one is required, and a key can only be used once
 	// in all routes.

@@ -1718,7 +1718,7 @@ components:
 
     Route:
       type: object
-      required: [name, description, owner, keys, channels]
+      required: [name, description, owner, domain, keys, channels]
       properties:
         name:
           type: string
@@ -1731,6 +1731,10 @@ components:
           type: string
           description: The owner of the route (free text, typically a team). Empty if the route has no owner.
           example: team-payments
+        domain:
+          type: string
+          description: The domain of the route (free text). Empty if the route has no domain.
+          example: Commerce
         keys:
           type: array
           description: |
@@ -1801,6 +1805,10 @@ components:
           type: string
           description: The owner of the route (free text, typically a team). Omitted if the owner is unknown.
           example: team-payments
+        domain:
+          type: string
+          description: The domain of the route (free text). Omitted if the route has no domain.
+          example: Commerce
 
     ChannelSummary:
       type: object

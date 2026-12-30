@@ -22,7 +22,7 @@ func testRouteSettings(t *testing.T) *config.APISettings {
 		StrictAlertTypes: []string{"compliance"},
 		Fallback:         &config.RouteFallback{Channels: map[string]string{"default": "C000000001", "compliance": "C000000002"}},
 		Routes: []*config.Route{
-			{Name: "PAY", Description: "Payments", Owner: "team-pay", Keys: []string{"pay"}, Channels: map[string]string{"default": "C100000001", "security": "C100000002"}},
+			{Name: "PAY", Description: "Payments", Owner: "team-pay", Domain: "Commerce", Keys: []string{"pay"}, Channels: map[string]string{"default": "C100000001", "security": "C100000002"}},
 			{Name: "WEB", Keys: []string{"web*"}, Channels: map[string]string{"compliance": "C200000002"}},
 		},
 	}
@@ -51,8 +51,8 @@ func TestServer_HandleRoutes(t *testing.T) {
 		"strictAlertTypes": ["compliance"],
 		"fallback": {"channels": {"default": "C000000001", "compliance": "C000000002"}},
 		"routes": [
-			{"name": "PAY", "description": "Payments", "owner": "team-pay", "keys": ["pay"], "channels": {"default": "C100000001", "security": "C100000002"}},
-			{"name": "WEB", "description": "", "owner": "", "keys": ["web*"], "channels": {"compliance": "C200000002"}}
+			{"name": "PAY", "description": "Payments", "owner": "team-pay", "domain": "Commerce", "keys": ["pay"], "channels": {"default": "C100000001", "security": "C100000002"}},
+			{"name": "WEB", "description": "", "owner": "", "domain": "", "keys": ["web*"], "channels": {"compliance": "C200000002"}}
 		]
 	}`, w.Body.String())
 }
@@ -74,7 +74,7 @@ func TestServer_HandleRoutes_Empty(t *testing.T) {
 func TestServer_HandleRoutesMatch(t *testing.T) {
 	t.Parallel()
 
-	pay := &types.RouteResolutionRoute{Name: "PAY", Description: "Payments", Owner: "team-pay"}
+	pay := &types.RouteResolutionRoute{Name: "PAY", Description: "Payments", Owner: "team-pay", Domain: "Commerce"}
 
 	tests := []struct {
 		name  string

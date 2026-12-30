@@ -27,6 +27,7 @@ type routeResponse struct {
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
 	Owner       string            `json:"owner"`
+	Domain      string            `json:"domain"`
 	Keys        []string          `json:"keys"`
 	Channels    map[string]string `json:"channels"`
 }
@@ -53,6 +54,7 @@ func (s *Server) handleRoutes(c *gin.Context) {
 			Name:        route.Name,
 			Description: route.Description,
 			Owner:       route.Owner,
+			Domain:      route.Domain,
 			Keys:        route.Keys,
 			Channels:    route.Channels,
 		})
@@ -98,6 +100,7 @@ func (s *Server) handleRoutesMatch(c *gin.Context) {
 			Name:        match.Route.Name,
 			Description: match.Route.Description,
 			Owner:       match.Route.Owner,
+			Domain:      match.Route.Domain,
 		}
 	}
 

@@ -18,6 +18,7 @@ fallback:
 routes:
   - name: A
     owner: A
+    domain: X
     keys: [a, "*-a"]
     channels: {default: C1000000001, compliance: C1000000002}
   - name: B
@@ -156,6 +157,7 @@ func TestWarnings(t *testing.T) {
 		{name: "shared channel", old: "C2000000001", new: "C1000000001", want: `"A" and "B" have different owners, but both use the channel C1000000001`},
 		{name: "names different in case", old: "name: B", new: "name: a", want: `route names "A" and "a"`},
 		{name: "owners different in case", old: "owner: B", new: "owner: a", want: `owners "A" and "a"`},
+		{name: "domains different in case", old: "owner: B", new: "owner: B\n    domain: x", want: `domains "X" and "x"`},
 		{name: "unreachable wildcard", old: "[b]", new: `[b, "*-b-a"]`, want: `the key "*-b-a" of route "B" never matches: "*-a" of route "A"`},
 	}
 
@@ -181,6 +183,7 @@ func TestWarningsNotGiven(t *testing.T) {
 	tests := []struct{ name, old, new string }{
 		{name: "similar alert types that are not strict", old: "{default: C2000000001}", new: "{default: C2000000001, test-1: C2000000002, test-2: C2000000003}"},
 		{name: "shared channel with the same owner", old: "    owner: B\n    keys: [b]\n    channels: {default: C2000000001}", new: "    owner: A\n    keys: [b]\n    channels: {default: C1000000001}"},
+		{name: "same domain with different owners", old: "owner: B", new: "owner: B\n    domain: X"},
 		{name: "route with the fallback channel", old: "C2000000001", new: "C0000000001"},
 		{name: "wildcard that matches more than an earlier one", old: "[b]", new: `[b, "*-b-a*"]`},
 	}

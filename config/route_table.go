@@ -153,6 +153,7 @@ func (r *Route) init() error {
 	r.Name = strings.TrimSpace(r.Name)
 	r.Description = strings.TrimSpace(r.Description)
 	r.Owner = strings.TrimSpace(r.Owner)
+	r.Domain = strings.TrimSpace(r.Domain)
 
 	if r.Name == "" {
 		return errors.New("name cannot be empty")
