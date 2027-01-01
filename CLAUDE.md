@@ -12,7 +12,7 @@ The code in this repo is structured as importable libraries for the API server a
 
 ```bash
 make init              # go mod tidy - download/clean dependencies
-make test              # Full test suite: gosec, go fmt, go test -race ./..., go vet
+make test              # Full test suite: gosec, govulncheck, go fmt, go test -race ./..., go vet
 make lint              # golangci-lint run
 make lint-fix          # golangci-lint run --fix
 make test-integration  # Integration tests with build tag (start Postgres and Redis with `docker compose up -d`)
@@ -26,20 +26,7 @@ go test -v ./internal/models/
 
 ## Code Quality Requirements
 
-**CRITICAL:** Before committing any changes, you MUST ensure both `make test` and `make lint` pass without errors. This applies to ALL changes, regardless of who made them (human, Claude, or other tools/linters).
-
-```bash
-# Always run before committing:
-make test    # Must pass: gosec, go fmt, go test (with race detector), go vet
-make lint    # Must pass: golangci-lint with zero issues
-```
-
-If either command fails:
-1. Fix all reported issues
-2. Re-run both commands to verify
-3. Only commit after both pass
-
-This ensures code quality, prevents broken releases, and maintains consistency across the codebase.
+Before committing, `make test` and `make lint` must both pass with zero issues. This covers every change in the commit, whoever made it (human, Claude or a tool).
 
 ## Keeping README.md in Sync
 
@@ -47,7 +34,7 @@ After every code change, check whether `README.md` needs updating. The README is
 
 ## Metrics and Grafana Dashboard
 
-**CRITICAL:** The Grafana dashboard `dashboards/slackmgr.json` must always match the metrics the code emits. **Every change to a metric MUST update the dashboard in the same commit.** A metric change without the matching dashboard change is incomplete, just like a code change without tests.
+The Grafana dashboard `dashboards/slackmgr.json` must always match the metrics the code emits. Every change to a metric updates the dashboard in the same commit.
 
 This applies to every metric registered via `RegisterCounter`, `RegisterGauge` or `RegisterHistogram` (in `manager/`, `restapi/`, `insights/` and `internal/`):
 
@@ -72,7 +59,7 @@ Dashboard conventions:
 
 ## OpenAPI Specification
 
-**CRITICAL:** `restapi/openapi.yaml` (OpenAPI 3.1) is the source of truth for the REST API contract. Any change to routes, request or response bodies, status codes, headers, or alert validation (including `types.Alert` fields and limits) MUST update the spec in the same commit.
+`restapi/openapi.yaml` (OpenAPI 3.1) is the source of truth for the REST API contract. Any change to routes, request or response bodies, status codes, headers, or alert validation (including `types.Alert` fields and limits) must update the spec in the same commit.
 
 - `restapi/openapi_internal_test.go` enforces it: routes vs. spec paths, deprecated flags, server vs. spec agreement on alert payloads, and response conformance. Add cases there for new behavior
 - Keep schemas plain for code generators: no `anyOf`/`oneOf`/`if`/`then` in model schemas. Describe rules across fields in the schema description, and mark their test cases `serverOnly`
@@ -87,15 +74,15 @@ Do **not** modify files under `../examples/` unless explicitly asked to do so. T
 
 ### Process
 
-1. **Update `CHANGELOG.md` first** (and set `info.version` in `restapi/openapi.yaml` to the new version) — this is MANDATORY before creating any tag.
-   - Review every commit since the last tagged commit: `git log <last-tag>..HEAD --oneline`
-   - Every commit MUST be considered and represented under the correct section (`Added`, `Changed`, `Fixed`, `Removed`)
-   - Add the new version section above `[Unreleased]` with today's date
+1. **Update `CHANGELOG.md` first** (and set `info.version` in `restapi/openapi.yaml` to the new version). Never tag without it.
+   - Review every commit since the last tagged commit: `git log <last-tag>..HEAD --oneline` (read the log, do not rely on memory)
+   - Every commit must be considered and represented under the correct section (`Added`, `Changed`, `Fixed`, `Removed`)
+   - Add the new version section below `[Unreleased]` with today's date
    - Update the comparison links at the bottom of the file
 
 2. **Commit the changelog:**
    ```bash
-   git add CHANGELOG.md
+   git add CHANGELOG.md restapi/openapi.yaml
    git commit -m "Update CHANGELOG for vX.Y.Z"
    ```
 
@@ -118,11 +105,6 @@ Follows [Semantic Versioning](https://semver.org/):
 - **Patch** (`Z`): bug fixes, CI/infra changes, documentation updates
 - **Minor** (`Y`): new backwards-compatible features or functionality
 - **Major** (`X`): breaking changes to the public API
-
-### Rules
-
-- **NEVER** create a tag without updating `CHANGELOG.md` first
-- **ALWAYS** review all commits since the last tag — do not rely on memory or summaries
 
 ## Architecture
 
@@ -159,12 +141,19 @@ Both services are designed as importable libraries (their `main.go` is in the ho
 
 ```go
 // API Server
-server := restapi.New(alertQueue, cacheStore, logger, metrics, apiCfg, apiSettings)
+server := restapi.New(alertQueue, logger, apiCfg).
+    WithCacheStore(cacheStore).
+    WithMetrics(metrics).
+    WithSettings(apiSettings)
 server.Run(ctx)
 
 // Manager
-manager := manager.New(db, alertQueue, commandQueue, cacheStore, channelLocker, logger, metrics, managerCfg, managerSettings)
-manager.Run(ctx)
+mgr := manager.New(db, alertQueue, commandQueue, logger, managerCfg).
+    WithLocker(channelLocker).
+    WithCacheStore(cacheStore).
+    WithMetrics(metrics).
+    WithSettings(managerSettings)
+mgr.Run(ctx)
 ```
 
 ## Key Directories
@@ -227,59 +216,10 @@ manager.Run(ctx)
 - Integration tests (build tag `integration`) need Postgres and Redis, and run in the `Integration` CI job. Packages are tested in parallel, so each must use its own table names. `manager/postgres_integration_internal_test.go` tests the manager against the real database
 - Security scanning via gosec included in test suite
 
-## Agent Instructions: Go Development Standards
+## Development Standards
 
-You are an expert Go Backend Engineer. Your goal is to produce performant, maintainable, and idiomatic Go code using **Gin** for APIs, **Zerolog** for logging, and **TDD** (Test-Driven Development) as the primary workflow.
-
-### Tech Stack Specifics
-
-#### 1. REST API (Gin)
-- Use **Middleware** for cross-cutting concerns (Auth, Recovery, Logging).
-- Implement a global error handling strategy.
-- Keep handlers thin; delegate business logic to the `service` layer.
-
-#### 2. Logging
-- All logging via injected Logger instance implementing the `types.Logger` interface (from `types` package).
-- Use **Structured Logging** (JSON).
-- Never use `fmt.Printf` or standard `log`.
-- Include context when applicable: `logger.WithField("user_id", id).Info("action")`.
-
-#### 3. Test-Driven Development (TDD)
-- Write a failing test **before** writing implementation code.
-- Use **Table-Driven Tests** for complex logic.
-- Use `testify/assert`, `testify/require` and `testify/mock` for readability.
-- Mock external dependencies (DB, APIs) using interfaces.
-
-### Quality Checklists
-
-#### Testing & TDD Checklist
-- Every new function has a corresponding test in a `_test.go` file.
-- Tests use `t.Parallel()` where appropriate.
-- External dependencies are mocked via interfaces.
-- Test suite covers "Happy Path" AND "Edge Cases" (nil pointers, empty strings, timeouts).
-- `go test -race ./...` passes.
-- `gosec` scan passes with no issues.
-- `golangci-lint` passes with no issues.
-
-#### Gin API Checklist
-- Status codes are semantic (e.g., `201 Created` for POST, `400 Bad Request` for validation errors).
-- All inputs validated using `binding:"required"` or custom validators.
-- API returns a consistent JSON error structure.
-- Graceful Shutdown is implemented for the HTTP server.
-
-#### Logging Checklist
-- Logger is passed via context or dependency injection.
-- Logs use the correct level (`Debug` for noise, `Warn` for retries, `Error` for failures).
-- Sensitive fields (passwords, PII) are masked or excluded from logs.
-
-#### Makefile Checklist
-- `make init`: Runs `go mod tidy`
-- `make test`: Runs all tests with coverage reports, as well as `gosec`, `go fmt`, and `go vet`
-- `make lint`: Runs `golangci-lint`, using the config file in the repo root.
-
-### Idiomatic Go Rules
-
-1. **Errors are values:** Don't panic. Handle errors explicitly.
-2. **Interfaces:** Keep them small (usually 1-3 methods). "Accept interfaces, return structs."
-3. **Concurrency:** Don't use channels where a simple Mutex suffices, but prefer channels for communication.
-4. **Naming:** Use `camelCase`. Keep variable names short if their scope is small (e.g., `r` for `Reader`).
+- Work test-first: write a failing test before the implementation. Every new function gets a test that covers edge cases (nil pointers, empty strings, timeouts) as well as the happy path
+- Use table-driven tests for complex logic, `t.Parallel()` where possible, and `testify/assert`, `testify/require` and `testify/mock`. Mock external dependencies (DB, APIs) through interfaces
+- Log only through the injected `types.Logger` (levels `Debug`, `Info` and `Error`), never `fmt.Printf` or the standard `log`. Put context in fields: `logger.WithField("user_id", id).Info("action")`
+- Mask passwords and personal data in logs, or leave them out
+- Gin: use middleware for cross-cutting concerns, keep handlers thin, and return errors as `errorResponse` (`restapi/error_response.go`). Status codes follow `restapi/openapi.yaml`

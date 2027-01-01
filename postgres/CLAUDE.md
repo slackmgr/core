@@ -49,7 +49,7 @@ Eight tables (names configurable via `With*Table` options; the hourly tables are
 
 Unique indexes (migration 2) enforce one open issue per channel and correlation ID, one issue per channel and Slack post ID, and one move mapping per channel and correlation ID; all lookups use them, and migration 8 dropped the redundant non-unique ones.
 
-All data tables include a `version` column and an `attrs` JSONB column for the serialised entity.
+The `issues`, `alerts` and `move_mappings` tables have a `version` column and an `attrs` JSONB column for the serialised entity. `channel_processing_state` has a `version` column, and stores its fields in columns of their own.
 
 **Insights** is opt-in (`WithInsightsEnabled`): a second pgxpool (`slackmgr-insights`, own `statement_timeout`, `synchronous_commit=off`) is created in `Connect` and closed in `Close`; the main pool is never used for insights.
 
